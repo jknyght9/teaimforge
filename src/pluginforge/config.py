@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Strict, domain-extensible configuration (CORE.md §3) and project set-up."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .domain import Domain
+from .errors import ExitCode, ForgeError
+from .paths import Layout
+from .schema import Field, validate
+
+CONFIG_SCHEMA_VERSION = 1
+
+AUTONOMY = ("supervised", "gated", "unattended")
+
+CORE_SCHEMA: Mapping[str, Field] = {
+    "schema": Field("int", required=True, minimum=1),
+    "project": Field("str", required=True),
+    "autonomy": Field("enum", default="gated", choices=AUTONOMY),
+    "limits": Field(
+        "section",
+        children={
+            "build_attempts": Field("int", default=5, minimum=1),
+            "verify_cycles": Field("int", default=3, minimum=1),
+            "tokens_per_item": Field("int", default=400_000, minimum=1),
+        },
+    ),
+    "models": Field("map", default={}, item=Field("str")),
+    "messaging": Field(
+        "section",
+        children={
+            "pairs_remove": Field("list", default=[], item=Field("str")),
+            "urgent_escalate_after": Field("duration", default="2h"),
+        },
+    ),
+    "notify": Field(
+        "section",
+        children={
+            "adapters": Field("map", default={}, item=Field("map", item=Field("str"))),
+            "digest": Field("str", default=None),
+            "quiet_hours": Field("str", default=None),
+            "desk_only": Field("list", default=[], item=Field("str")),
+        },
+    ),
+    "forge": Field(
+        "section",
+        children={
+            "kind": Field("enum", default="none", choices=("none", "github", "forgejo")),
+            "repo": Field("str", default=None),
+            "mode": Field("enum", default="push", choices=("push", "push+intake")),
+            "sanitize": Field("str", default="none"),
+        },
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Config:
+    """A validated configuration: core keys plus the domain's keys."""
+
+    data: Mapping[str, Any]
+    path: Path
+
+    def __getitem__(self, key: str) -> Any:
+        return self.data[key]
+
+
+def schema_for(domain: Domain) -> Field:
+    """The full schema: core keys plus the domain's. A domain may not redefine a core key."""
+    clash = sorted(set(CORE_SCHEMA) & set(domain.config_schema))
+    if clash:
+        raise ValueError(f"domain {domain.name!r} redefines core config keys: {clash}")
+    return Field("section", children={**CORE_SCHEMA, **domain.config_schema})
+
+
+def parse_config(text: str, domain: Domain, path: Path) -> Config:
+    """Validate config text. Unknown keys and wrong types exit 5 (DATA)."""
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ForgeError(ExitCode.DATA, "config_parse", f"{path}: {exc}") from exc
+    if raw is None:
+        raw = {}
+    data = validate(raw, schema_for(domain), "")
+    if data["schema"] > CONFIG_SCHEMA_VERSION:
+        raise ForgeError(
+            ExitCode.DATA,
+            "config_schema_newer",
+            f"{path}: schema {data['schema']} is newer than this version supports "
+            f"({CONFIG_SCHEMA_VERSION}); upgrade {domain.name}",
+        )
+    return Config(data=data, path=path)
+
+
+def load_config(layout: Layout, domain: Domain) -> Config:
+    """Load ``<state>/config.yaml``."""
+    try:
+        text = layout.config.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise ForgeError(
+            ExitCode.NOT_FOUND, "config_missing", f"{layout.config} does not exist"
+        ) from exc
+    return parse_config(text, domain, layout.config)
+
+
+def default_config_text(domain: Domain, project: str) -> str:
+    """The config written by ``init``: core essentials plus the domain's defaults."""
+    lines = [
+        f"# {domain.title} configuration. Unknown keys are errors.",
+        f"schema: {CONFIG_SCHEMA_VERSION}",
+        f"project: {json.dumps(project, ensure_ascii=False)}",  # JSON strings are valid YAML
+        "autonomy: gated",
+    ]
+    text = "\n".join(lines) + "\n"
+    if domain.default_config:
+        text += domain.default_config.rstrip("\n") + "\n"
+    return text
+
+
+def init_project(root: Path, domain: Domain, project: str | None = None) -> Layout:
+    """Create the state folder, its config and event log, and the .gitignore entry.
+
+    Refuses (exit 2) if the state folder already exists.
+    """
+    layout = Layout.at(root, domain)
+    if not layout.root.is_dir():
+        raise ForgeError(ExitCode.NOT_FOUND, "root_missing", f"{layout.root} does not exist")
+    if layout.state.exists():
+        raise ForgeError(ExitCode.REFUSED, "already_initialized", f"{layout.state} already exists")
+    name = project or layout.root.name
+    text = default_config_text(domain, name)
+    parse_config(text, domain, layout.config)  # the default must always validate
+    layout.state.mkdir(mode=0o700)
+    layout.config.write_text(text, encoding="utf-8")
+    layout.events.touch(mode=0o600)
+    ensure_gitignored(layout.root, domain)
+    return layout
+
+
+def ensure_gitignored(root: Path, domain: Domain) -> bool:
+    """Make sure ``.gitignore`` ignores the state folder. Returns True if it was added."""
+    entry = f"/{domain.state_dir}/"
+    gitignore = root / ".gitignore"
+    existing = gitignore.read_text(encoding="utf-8") if gitignore.exists() else ""
+    accepted = {entry, f"{domain.state_dir}/", domain.state_dir, f"/{domain.state_dir}"}
+    if any(line.strip() in accepted for line in existing.splitlines()):
+        return False
+    prefix = "" if not existing or existing.endswith("\n") else "\n"
+    note = f"# {domain.title} state is private and never committed\n"
+    gitignore.write_text(existing + prefix + note + entry + "\n", encoding="utf-8")
+    return True
