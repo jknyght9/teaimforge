@@ -159,7 +159,9 @@ def test_reader_rejects_malformed_and_incomplete_lines(store: EventStore) -> Non
 
 def test_reader_accepts_unknown_types(store: EventStore, domain: Domain) -> None:
     other = Domain("otherforge", "Other", ".testforge", "OTHER", event_types=("future_thing",))
-    EventStore(store.layout, other).append("future_thing", actor="verifier", session="s1", data={})
+    EventStore(store.layout, other).append(
+        "future_thing", actor="orchestrator", session="s1", data={}
+    )
     assert [e["type"] for e in store.events()] == ["future_thing"]
     assert store.verify().ok
 
@@ -232,7 +234,7 @@ def test_fifty_concurrent_writers(store: EventStore, layout: Layout) -> None:
         domain = Domain("testforge", "Testforge", ".testforge", "TESTFORGE")
         store = EventStore(Layout.at(Path(sys.argv[1]), domain), domain, lock_timeout=60)
         for i in range(4):
-            store.append("lesson", actor="verifier", session="w" + sys.argv[2], data={{"i": i}})
+            store.append("lesson", actor="operator", session="w" + sys.argv[2], data={{"i": i}})
         """
     )
     procs = [

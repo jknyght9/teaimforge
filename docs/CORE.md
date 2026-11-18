@@ -87,13 +87,39 @@ DOMAIN = Domain(
     env_prefix="CODERSFORGE",  # CODERSFORGE_ROLE, CODERSFORGE_DEBUG, ...
     event_types=(...),  # added to the core event types
     config_schema={...},  # added to the core config keys
-    # later features add: item types, workflows, roles, gates, checks
+    roles=("developer", ...),  # added to the core roles
+    # later features add: item types, workflows, gates, checks
 )
 ```
 
 Everything a domain adds is **additive**: it may add keys, types and rules, but
 may not loosen a core rule (for example, it cannot remove the operator-only rule
 for gate rulings, or allow a role to set its own identity).
+
+### Roles and identity
+
+The core has two roles of its own: `orchestrator` (the main Claude Code
+session) and `operator` (the human). A domain adds its team roles. Identity is
+pinned, never claimed:
+
+| Source | Rule |
+|---|---|
+| Hook input `agent_type` | Absent → `orchestrator`. A domain role, bare (`developer`) or under the plugin (`codersforge:developer`) → that role. Anything else (`Explore`, another plugin's agents) → no role: it may read but not write. Never `operator`. |
+| `<PREFIX>_ROLE` | The only identity the CLI reads. Commands that write events refuse without it (exit 2, `missing_identity`). |
+| `<PREFIX>_SESSION` | The session ID; `console` when a role is set by hand in a terminal. |
+
+The `identity` PreToolUse hook (`pluginforge.identity.identity_hook`) joins the
+two. For a Bash call that is only a CLI call, it re-runs the command under
+`env -u <PREFIX>_ROLE -u <PREFIX>_SESSION <PREFIX>_ROLE=<pinned> <PREFIX>_SESSION=<id>`,
+rebuilt from the parsed words, and allows it. It denies a CLI call inside a
+pipeline, chain, redirect, subshell, expansion or multi-line command, and any
+Bash call that mentions either variable. Other calls pass with no opinion, so
+normal permissions apply. On input it cannot read, it denies.
+
+Limit: the hook sees command text, not the processes it starts, so a script
+that calls the CLI indirectly inherits the session's environment. The signed
+identity on MCP calls is the authoritative channel; lane rules must stop roles
+writing agent definitions.
 
 ### Config
 
@@ -161,7 +187,8 @@ decisions and unreleased work — not as hidden code.
 | Config: strict, domain-extensible loading; root discovery; `init` | Done (FEAT-0013) |
 | Event store: locked, fsynced, hash-chained append; ULIDs; envelope validation; `verify`; streaming reader | Done (FEAT-0002) |
 | CLI engine (command registry supplied by the domain) | Next — before items and state machines |
-| Role identity, walls | Next |
+| Role identity: core roles, pinning, `identity` hook | Done (FEAT-0003) |
+| Walls; signed identity for MCP calls | Next — with the MCP server |
 | Items, IDs and the workflow engine (definitions from the domain) | Next — replaces fixed tables in the Codersforge contract |
 | Gates engine and universal gates | Next |
 | Messages, index, ledger, archive, migrations, private state | Then |

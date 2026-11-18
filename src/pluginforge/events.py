@@ -82,7 +82,11 @@ def serialize(event: Mapping[str, Any]) -> bytes:
     return text.encode("utf-8")
 
 
-def check_envelope(event: Mapping[str, Any], known_types: tuple[str, ...] | None = None) -> None:
+def check_envelope(
+    event: Mapping[str, Any],
+    known_types: tuple[str, ...] | None = None,
+    known_roles: tuple[str, ...] | None = None,
+) -> None:
     """Raise ``ValueError`` describing the first problem with ``event``.
 
     ``known_types`` is enforced for writes; readers pass ``None`` and accept
@@ -107,6 +111,8 @@ def check_envelope(event: Mapping[str, Any], known_types: tuple[str, ...] | None
         raise ValueError(f"unknown event type {event['type']!r}")
     if not (isinstance(event["actor"], str) and _ROLE.match(event["actor"])):
         raise ValueError(f"malformed actor {event['actor']!r}")
+    if known_roles is not None and event["actor"] not in known_roles:
+        raise ValueError(f"unknown actor {event['actor']!r}")
     if not isinstance(event["session"], str) or not event["session"]:
         raise ValueError("session must be a non-empty string")
     if not isinstance(event["data"], dict):
@@ -177,7 +183,7 @@ class EventStore:
             elif title is not None:
                 event["title"] = title
             try:
-                check_envelope(event, self.known_types)
+                check_envelope(event, self.known_types, self.domain.all_roles)
             except ValueError as exc:
                 raise ForgeError(ExitCode.DATA, "event_invalid", str(exc)) from exc
             line = serialize(event)

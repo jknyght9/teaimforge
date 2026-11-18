@@ -13,6 +13,13 @@ from .schema import Field
 _NAME = re.compile(r"^[a-z][a-z0-9]*$")
 _PREFIX = re.compile(r"^[A-Z][A-Z0-9]*$")
 _EVENT_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
+_ROLE = re.compile(r"^[a-z][a-z-]*$")
+
+#: Roles every domain has. The orchestrator is the main Claude Code session; the
+#: operator is the human, and is never taken from an agent definition.
+ORCHESTRATOR = "orchestrator"
+OPERATOR = "operator"
+CORE_ROLES: tuple[str, ...] = (ORCHESTRATOR, OPERATOR)
 
 
 @dataclass(frozen=True)
@@ -27,6 +34,7 @@ class Domain:
     state_dir: str
     env_prefix: str
     event_types: tuple[str, ...] = ()
+    roles: tuple[str, ...] = ()
     config_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
     default_config: str = ""
 
@@ -42,6 +50,18 @@ class Domain:
         for event_type in self.event_types:
             if not _EVENT_TYPE.match(event_type):
                 raise ValueError(f"invalid event type name: {event_type!r}")
+        for role in self.roles:
+            if not _ROLE.match(role):
+                raise ValueError(f"role names are lowercase words joined by hyphens: {role!r}")
+            if role in CORE_ROLES:
+                raise ValueError(f"{role!r} is a core role; domains do not redeclare it")
+        if len(set(self.roles)) != len(self.roles):
+            raise ValueError("duplicate role name")
+
+    @property
+    def all_roles(self) -> tuple[str, ...]:
+        """Core roles followed by the domain's own."""
+        return CORE_ROLES + self.roles
 
     def env(self, suffix: str) -> str:
         """The name of a domain environment variable, e.g. ``CODERSFORGE_ROLE``."""

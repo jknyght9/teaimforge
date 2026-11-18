@@ -19,6 +19,7 @@ TEST_DOMAIN = Domain(
     state_dir=".testforge",
     env_prefix="TESTFORGE",
     event_types=("widget_made",),
+    roles=("developer", "verifier"),
     config_schema={
         "widgets": Field(
             "section",
