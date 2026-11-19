@@ -90,6 +90,8 @@ TEST_DOMAIN = Domain(
         GateKind("BUDGET", ("accept", "reject"), project=True),
     ),
     desk_only=("BUDGET", "SCRAP", "RISK-high"),
+    finding_sources=("developer", "verifier"),
+    no_accept_sources=("verifier",),
     workflows=load_workflows(WORKFLOWS_YAML, "test", {**BUILTIN_CHECKS, **TEST_CHECKS}),
     checks=TEST_CHECKS,
     config_schema={

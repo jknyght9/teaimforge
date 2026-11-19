@@ -231,6 +231,25 @@ Gate IDs are `<ITEM-ID>:<KIND>:<n>`, or `<KIND>:<n>` for a project gate.
 Workflows refer to gate kinds (`gate:G1`), and a workflow may require gates to
 abandon an item (`abandon_requires`).
 
+### Findings and lessons
+
+A **finding** is a problem a reviewing role raises against an open item. The
+domain names who may raise them (`finding_sources`; the operator always may)
+and the severity scale (`severities`). Finding IDs are `<ITEM-ID>:F<n>`.
+
+| Rule | Enforced by `pluginforge.findings.Findings` |
+|---|---|
+| Raising | Only `finding_sources` or the operator; only on an open item; `--at` is a relative `path:line` |
+| Resolving | Once, as `fixed`, `accepted` or `invalid`, by the role that raised it or the operator; `verified_by` records who |
+| Accepting | Only the operator, and never for `no_accept_sources` (the domain manages that risk elsewhere) |
+
+A **lesson** is what the team learned, recorded by any role as `LESSON-<NNNN>`
+with tags (lower-case words joined by hyphens, at most 10) and optionally the
+item it came from. Tags are how context loading finds lessons later.
+
+`pluginforge.views.describe_item` assembles everything the log says about an
+item (gates, findings, lessons and state history) for a `show` command.
+
 ### Config
 
 `<state_dir>/config.yaml` has a core part and a domain part, validated together.
@@ -303,7 +322,8 @@ decisions and unreleased work — not as hidden code.
 | Items and IDs: item types, allocation, front-matter, create/rename/assign | Done (FEAT-0004) |
 | Workflow engine: YAML definitions, named checks, PARKED/ABANDONED, stricter-only overrides, generated docs | Done (FEAT-0005) |
 | Gates: kinds with their own rulings, open/rule/list, operator-only, desk-only baseline and item types, abandon gates | Done (FEAT-0006) |
-| Findings and lessons | Next |
+| Findings and lessons; item view for `show` | Done (FEAT-0007) |
+| Messages | Next |
 | Gates engine and universal gates | Next |
 | Messages, index, ledger, archive, migrations, private state | Then |
 

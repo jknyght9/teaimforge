@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Read-only views assembled from the log, for ``show``.
+
+These fold the log directly. An index (a later feature) can make them faster
+without changing what they return.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from .domain import Domain
+from .errors import ExitCode, ForgeError
+from .findings import Finding, fold_findings
+from .gates import Gate, fold_gates
+from .items import Item, fold, parse_id
+from .lessons import Lesson, fold_lessons
+
+
+@dataclass(frozen=True)
+class ItemView:
+    """An item with everything recorded about it."""
+
+    item: Item
+    gates: tuple[Gate, ...]
+    findings: tuple[Finding, ...]
+    lessons: tuple[Lesson, ...]
+    history: tuple[Mapping[str, Any], ...]  # state changes, oldest first
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            **self.item.as_dict(),
+            "gates": [g.as_dict() for g in self.gates],
+            "findings": [f.as_dict() for f in self.findings],
+            "lessons": [lesson.as_dict() for lesson in self.lessons],
+            "history": [dict(h) for h in self.history],
+        }
+
+
+def describe_item(events: Iterable[Mapping[str, Any]], domain: Domain, item_id: str) -> ItemView:
+    """Everything the log says about one item; NOT_FOUND if it has none."""
+    parse_id(item_id)
+    log = list(events)
+    item = fold(log, domain).get(item_id)
+    if item is None:
+        raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
+    history = tuple(
+        {
+            "ts": e["ts"],
+            "actor": e["actor"],
+            "from": e["data"].get("from"),
+            "to": e["data"].get("to"),
+            **({"gate": e["data"]["gate"]} if "gate" in e["data"] else {}),
+            **({"note": e["data"]["note"]} if "note" in e["data"] else {}),
+        }
+        for e in log
+        if e["type"] == "state" and e.get("item") == item_id
+    )
+    return ItemView(
+        item=item,
+        gates=tuple(g for g in fold_gates(log).values() if g.item == item_id),
+        findings=tuple(f for f in fold_findings(log).values() if f.item == item_id),
+        lessons=tuple(x for x in fold_lessons(log).values() if x.from_item == item_id),
+        history=history,
+    )

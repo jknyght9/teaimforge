@@ -115,6 +115,9 @@ class Domain:
     gate_kinds: tuple[GateKind, ...] = ()
     desk_only: tuple[str, ...] = ()
     desk_only_item_types: tuple[str, ...] = ()
+    severities: tuple[str, ...] = ("critical", "high", "medium", "low")
+    finding_sources: tuple[str, ...] = ()
+    no_accept_sources: tuple[str, ...] = ()
     config_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
     default_config: str = ""
 
@@ -146,6 +149,17 @@ class Domain:
             raise ValueError(f"item schema redefines core front-matter keys: {', '.join(clash)}")
         self._check_workflows()
         self._check_gates()
+        self._check_findings()
+
+    def _check_findings(self) -> None:
+        if not self.severities or len(set(self.severities)) != len(self.severities):
+            raise ValueError("severities must be a non-empty list of distinct names")
+        unknown = sorted(set(self.finding_sources) - set(self.roles))
+        if unknown:
+            raise ValueError(f"finding_sources: not domain roles: {', '.join(unknown)}")
+        extra = sorted(set(self.no_accept_sources) - set(self.finding_sources))
+        if extra:
+            raise ValueError(f"no_accept_sources: not finding sources: {', '.join(extra)}")
 
     def _check_gates(self) -> None:
         names = [k.name for k in self.gate_kinds]
