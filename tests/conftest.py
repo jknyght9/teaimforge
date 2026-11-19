@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from pluginforge.config import init_project
-from pluginforge.domain import Domain, GateKind, ItemType
+from pluginforge.domain import Domain, GateKind, ItemType, MessageRule
 from pluginforge.events import EventStore
 from pluginforge.paths import Layout
 from pluginforge.schema import Field
@@ -92,6 +92,10 @@ TEST_DOMAIN = Domain(
     desk_only=("BUDGET", "SCRAP", "RISK-high"),
     finding_sources=("developer", "verifier"),
     no_accept_sources=("verifier",),
+    message_rules=(
+        MessageRule(("developer",), ("verifier",), ("question",)),
+        MessageRule(("verifier",), ("developer",)),
+    ),
     workflows=load_workflows(WORKFLOWS_YAML, "test", {**BUILTIN_CHECKS, **TEST_CHECKS}),
     checks=TEST_CHECKS,
     config_schema={

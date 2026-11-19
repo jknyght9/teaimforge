@@ -250,6 +250,23 @@ item it came from. Tags are how context loading finds lessons later.
 `pluginforge.views.describe_item` assembles everything the log says about an
 item (gates, findings, lessons and state history) for a `show` command.
 
+### Messages
+
+Roles never address each other directly. The orchestrator relays each message
+and records it with `pluginforge.messages.Messages.send`, naming the team role
+it came from and the role it goes to. The domain's `message_rules`
+(`MessageRule(sources, targets, kinds)`, `*` for any team role) say which pairs
+may talk, in which kinds; `config.yaml` `messaging.pairs_remove` (`from>to`)
+can remove pairs but never add one.
+
+| Rule | Enforced |
+|---|---|
+| Who sends | Only the `orchestrator` identity (exit 2, `orchestrator_only`) |
+| Denied pair | Recorded as a `msg` with `outcome: blocked`, `reason: pair_denied`, then refused (exit 2) |
+| Answers | An `answer` with `reply_to` must go from the original recipient back to its sender; its outcome is `answered` |
+| Body | 1-8 KiB of UTF-8; larger content goes in a file, referenced by path |
+| States | `sent` → `delivered` (orchestrator) → `acked` or `snoozed` (the recipient); a snoozed message is delivered again once `until` passes |
+
 ### Config
 
 `<state_dir>/config.yaml` has a core part and a domain part, validated together.
@@ -323,7 +340,8 @@ decisions and unreleased work — not as hidden code.
 | Workflow engine: YAML definitions, named checks, PARKED/ABANDONED, stricter-only overrides, generated docs | Done (FEAT-0005) |
 | Gates: kinds with their own rulings, open/rule/list, operator-only, desk-only baseline and item types, abandon gates | Done (FEAT-0006) |
 | Findings and lessons; item view for `show` | Done (FEAT-0007) |
-| Messages | Next |
+| Messages: relay, allowed pairs, blocked attempts on the log, states | Done (FEAT-0008) |
+| Walls (lanes, information barriers) | Next |
 | Gates engine and universal gates | Next |
 | Messages, index, ledger, archive, migrations, private state | Then |
 

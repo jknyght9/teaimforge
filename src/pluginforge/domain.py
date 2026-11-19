@@ -95,6 +95,28 @@ class GateKind:
             raise ValueError(f"{self.name}: revise targets without a revise ruling")
 
 
+ANY_ROLE = "*"
+
+
+@dataclass(frozen=True)
+class MessageRule:
+    """Who may message whom, and in which kinds (empty: every kind).
+
+    ``*`` in ``sources`` or ``targets`` means any team role.
+    """
+
+    sources: tuple[str, ...]
+    targets: tuple[str, ...]
+    kinds: tuple[str, ...] = ()
+
+    def allows(self, sender: str, to: str, kind: str) -> bool:
+        return (
+            (sender in self.sources or ANY_ROLE in self.sources)
+            and (to in self.targets or ANY_ROLE in self.targets)
+            and (not self.kinds or kind in self.kinds)
+        )
+
+
 @dataclass(frozen=True)
 class Domain:
     """A domain plugin's identity and its additions to the core.
@@ -118,6 +140,7 @@ class Domain:
     severities: tuple[str, ...] = ("critical", "high", "medium", "low")
     finding_sources: tuple[str, ...] = ()
     no_accept_sources: tuple[str, ...] = ()
+    message_rules: tuple[MessageRule, ...] = ()
     config_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
     default_config: str = ""
 
@@ -150,6 +173,31 @@ class Domain:
         self._check_workflows()
         self._check_gates()
         self._check_findings()
+        self._check_messages()
+
+    def _check_messages(self) -> None:
+        known = {*self.roles, ANY_ROLE}
+        for rule in self.message_rules:
+            unknown = sorted(set((*rule.sources, *rule.targets)) - known)
+            if unknown or not rule.sources or not rule.targets:
+                raise ValueError(f"message rule names unknown roles: {', '.join(unknown)}")
+
+    def check_pairs_remove(self, entries: tuple[str, ...] | list[str]) -> None:
+        """Every entry is ``from>to`` for a pair some rule allows."""
+        for entry in entries:
+            sender, sep, to = entry.partition(">")
+            if (
+                not sep
+                or sender == to
+                or not any(
+                    (sender in r.sources or ANY_ROLE in r.sources)
+                    and (to in r.targets or ANY_ROLE in r.targets)
+                    for r in self.message_rules
+                )
+                or sender not in self.roles
+                or to not in self.roles
+            ):
+                raise ValueError(f"pairs_remove entry {entry!r} is not an allowed from>to pair")
 
     def _check_findings(self) -> None:
         if not self.severities or len(set(self.severities)) != len(self.severities):

@@ -104,6 +104,10 @@ def parse_config(text: str, domain: Domain, path: Path) -> Config:
         domain.check_desk_only(data["notify"]["desk_only"])
     except ValueError as exc:
         raise ForgeError(ExitCode.DATA, "config_invalid", f"{path}: notify.{exc}") from exc
+    try:
+        domain.check_pairs_remove(data["messaging"]["pairs_remove"])
+    except ValueError as exc:
+        raise ForgeError(ExitCode.DATA, "config_invalid", f"{path}: messaging.{exc}") from exc
     return Config(data=data, path=path)
 
 
