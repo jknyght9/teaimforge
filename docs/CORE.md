@@ -88,7 +88,9 @@ DOMAIN = Domain(
     event_types=(...),  # added to the core event types
     config_schema={...},  # added to the core config keys
     roles=("developer", ...),  # added to the core roles
-    # later features add: item types, workflows, gates, checks
+    item_types=(ItemType("feature", "FEAT"), ...),  # name, ID prefix, primary file
+    item_schema={...},  # front-matter fields beyond the core's
+    # later features add: workflows, gates, checks
 )
 ```
 
@@ -121,6 +123,114 @@ that calls the CLI indirectly inherits the session's environment. The signed
 identity on MCP calls is the authoritative channel; lane rules must stop roles
 writing agent definitions.
 
+### Items
+
+An item type has a name, an ID prefix, the path of its primary file under the
+state folder (default `active/{id}/spec.md`), its initial state, and the body a
+new file starts with. IDs are `<PREFIX>-<NNNN>`, allocated one past the highest
+ever created for that prefix, inside the store's write lock, and never reused.
+
+The primary file starts with front-matter: the core keys `schema`, `id`,
+`title`, `type`, `state`, then the domain's `item_schema` fields in order, then
+`created`. Values are written as JSON scalars and lists, which YAML reads, so
+the file is stable to diff. Unknown keys are errors. Everything in the
+front-matter can be rebuilt from the log; the body belongs to the roles.
+
+`pluginforge.items.Items` creates, renames and assigns as one identity. Each
+call reads the log, appends its event and then writes the file, all under the
+lock. `created` carries `kind`, `path` and the domain fields; `renamed`
+carries `from` and `to`; `assigned` carries `role` and `task?`. Only the
+domain's team roles take assignments.
+
+### Workflows
+
+A domain ships its workflows as a YAML file in its package and registers the
+named checks the file uses. The YAML says which transitions exist and what each
+requires; the checks are tested Python. The core loads the file strictly
+(unknown keys, unknown checks, bad arguments, unreachable states and dead ends
+are all errors), and each domain's tests load its shipped file, so a broken
+workflow fails CI rather than a user's session.
+
+```yaml
+schema: 1
+workflows:
+  feature:
+    initial: INTAKE
+    terminal: [DONE, ARCHIVED]
+    park: true          # default; false means it can never be PARKED
+    abandon: true       # default
+    abandon_requires: []  # e.g. ["gate:ABANDON"]
+    transitions:
+      - {from: SPEC, to: PLAN, requires: ["gate:G1"]}
+      - {from: VERIFY, to: BUILD, requires: [findings_open]}
+      - {from: DONE, to: ARCHIVED, via: archive}   # only that command makes it
+```
+
+Two transitions with the same `from` and `to` are alternatives: either one's
+requirements are enough. A gate authorizes one transition; after that, a new
+gate is needed.
+
+| Built-in check | Passes when |
+|---|---|
+| `gate:KIND` | The item's latest `KIND` gate is ruled one of its `passing` rulings and has not been used |
+| `gate_revise:KIND[/target]` | The latest `KIND` gate is ruled `revise` (with that target) and has not been used |
+| `gate_ruled:KIND=ruling` | The latest `KIND` gate is ruled exactly that and has not been used |
+| `gate_pending:KIND` | A new `KIND` gate is open and waiting for a ruling |
+| `gate_if_opened:KIND` | No `KIND` gate was opened, or the latest one was accepted |
+| `field_in:name=a,b` | The item's front-matter field is one of the values |
+
+A domain adds its own (`findings_open`, `pr_merged`, …). `pending_check` marks
+a condition the domain cannot evaluate yet: it always refuses, with reason
+`condition_unavailable`, so nothing passes by default.
+
+Every workflow also has `PARKED` (from any open state, back only to where it
+came from) and `ABANDONED` (from any open state, terminal), both needing a
+note, unless the workflow turns them off.
+
+**Project changes can only tighten.** `config.yaml` `workflows` may add
+requirements to an existing transition (`require`), or insert a new state into
+one (`insert`): A → NEW gets the new requirements and NEW → B keeps the
+original's. Neither can add a way around a requirement. Changing it is a
+desk-only operator decision.
+
+```yaml
+workflows:
+  feature:
+    require:
+      - {from: BUILD, to: VERIFY, requires: [checks_pass]}
+    insert:
+      - {state: PEER_REVIEW, between: [DOCS, PRESENT], requires: ["gate:PEER"]}
+```
+
+`pluginforge.workflow.to_markdown` renders the workflows as Mermaid diagrams
+and condition tables, so a domain's docs are generated, not hand-kept.
+
+### Gates
+
+A gate is a decision only the operator can make. A domain declares its gate
+kinds (`GateKind`): the name and its own rulings; whether it is a project gate
+(not on an item); which item types it applies to; which rulings pass a plain
+`gate:KIND` condition (`passing`, default `accept`); revise targets that must
+be given with `revise`; and which rulings need a note, a `review_by` date
+(after today) or a `party` (who a risk is shared with or transferred to).
+
+| Rule | Enforced by `pluginforge.gates.Gates` |
+|---|---|
+| Who rules | Only the `operator` identity (exit 2, `operator_only`) |
+| How often | Once; deciding again means opening a new gate (`n + 1`) |
+| One at a time | A second gate of the same kind on the same item is refused while the first is open |
+| Desk-only | Refused from `claude-app`, `slack`, `ntfy` or `forge` (exit 2, `desk_only`) |
+
+Desk-only is decided when the gate opens, from the domain's `desk_only`
+baseline plus `config.yaml` `notify.desk_only`. Entries are `KIND` or
+`KIND-<severity>`. Every gate on an item of a type in the domain's
+`desk_only_item_types` is desk-only, whatever its kind. A project can add
+entries but never remove the baseline's.
+
+Gate IDs are `<ITEM-ID>:<KIND>:<n>`, or `<KIND>:<n>` for a project gate.
+Workflows refer to gate kinds (`gate:G1`), and a workflow may require gates to
+abandon an item (`abandon_requires`).
+
 ### Config
 
 `<state_dir>/config.yaml` has a core part and a domain part, validated together.
@@ -135,6 +245,7 @@ Unknown keys anywhere are rejected (exit 5), so a typo is never silently ignored
 | `models` | Model per role |
 | `messaging` | Pairs removed from the domain's matrix; urgent escalation time |
 | `notify` | Notification adapters and desk-only gates |
+| `workflows` | Stricter-only workflow changes for this project (see Workflows) |
 | `forge` | Publishing adapter settings |
 
 Codersforge adds `packs`, `checks`, `coverage_min_changed_lines`, `mcp`,
@@ -189,7 +300,10 @@ decisions and unreleased work — not as hidden code.
 | CLI engine (command registry supplied by the domain) | Next — before items and state machines |
 | Role identity: core roles, pinning, `identity` hook | Done (FEAT-0003) |
 | Walls; signed identity for MCP calls | Next — with the MCP server |
-| Items, IDs and the workflow engine (definitions from the domain) | Next — replaces fixed tables in the Codersforge contract |
+| Items and IDs: item types, allocation, front-matter, create/rename/assign | Done (FEAT-0004) |
+| Workflow engine: YAML definitions, named checks, PARKED/ABANDONED, stricter-only overrides, generated docs | Done (FEAT-0005) |
+| Gates: kinds with their own rulings, open/rule/list, operator-only, desk-only baseline and item types, abandon gates | Done (FEAT-0006) |
+| Findings and lessons | Next |
 | Gates engine and universal gates | Next |
 | Messages, index, ledger, archive, migrations, private state | Then |
 
@@ -197,9 +311,6 @@ decisions and unreleased work — not as hidden code.
 
 ## 6. Open questions
 
-1. **Workflow definition format:** Python data in the domain package (typed,
-   testable) or a YAML file (editable without code). Proposed: Python data,
-   exported to YAML for documentation.
-2. **One project, two domains:** can a repository use two domain plugins at
+1. **One project, two domains:** can a repository use two domain plugins at
    once (for example, a course that ships software)? Proposed: yes — each has
    its own state folder and CLI; they do not share events.

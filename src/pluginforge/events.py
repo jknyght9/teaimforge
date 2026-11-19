@@ -20,6 +20,7 @@ import os
 import re
 import time
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -166,36 +167,61 @@ class EventStore:
     ) -> dict[str, Any]:
         """Validate and append one event. Returns the event as written."""
         with self._locked():
-            last = self._last_line()
-            event: dict[str, Any] = {
-                "v": EVENT_SCHEMA_VERSION,
-                "id": "evt_" + new_ulid(),
-                "ts": utc_timestamp(),
-                "type": event_type,
-                "actor": actor,
-                "session": session,
-                "data": dict(data or {}),
-                "prev": GENESIS_PREV if last is None else line_hash(last),
-            }
-            if item is not None:
-                event["item"] = item
-                event["title"] = title
-            elif title is not None:
-                event["title"] = title
-            try:
-                check_envelope(event, self.known_types, self.domain.all_roles)
-            except ValueError as exc:
-                raise ForgeError(ExitCode.DATA, "event_invalid", str(exc)) from exc
-            line = serialize(event)
-            if len(line) > MAX_LINE_BYTES:
-                raise ForgeError(
-                    ExitCode.USAGE,
-                    "event_too_large",
-                    f"event is {len(line)} bytes; the limit is {MAX_LINE_BYTES}. "
-                    "Store large content in a file and reference its path.",
-                )
-            self._write(line)
-            return event
+            return self._append_locked(
+                event_type, actor=actor, session=session, data=data, item=item, title=title
+            )
+
+    @contextmanager
+    def transaction(self) -> Iterator[Transaction]:
+        """Hold the write lock across reads and appends, e.g. to allocate an ID.
+
+        Nothing else can append until the block ends, so what the block read is
+        still the end of the log when it appends.
+        """
+        with self._locked():
+            yield Transaction(self)
+
+    def _append_locked(  # noqa: PLR0913 - same fields as append
+        self,
+        event_type: str,
+        *,
+        actor: str,
+        session: str,
+        data: Mapping[str, Any] | None,
+        item: str | None,
+        title: str | None,
+    ) -> dict[str, Any]:
+        # The caller holds the lock.
+        last = self._last_line()
+        event: dict[str, Any] = {
+            "v": EVENT_SCHEMA_VERSION,
+            "id": "evt_" + new_ulid(),
+            "ts": utc_timestamp(),
+            "type": event_type,
+            "actor": actor,
+            "session": session,
+            "data": dict(data or {}),
+            "prev": GENESIS_PREV if last is None else line_hash(last),
+        }
+        if item is not None:
+            event["item"] = item
+            event["title"] = title
+        elif title is not None:
+            event["title"] = title
+        try:
+            check_envelope(event, self.known_types, self.domain.all_roles)
+        except ValueError as exc:
+            raise ForgeError(ExitCode.DATA, "event_invalid", str(exc)) from exc
+        line = serialize(event)
+        if len(line) > MAX_LINE_BYTES:
+            raise ForgeError(
+                ExitCode.USAGE,
+                "event_too_large",
+                f"event is {len(line)} bytes; the limit is {MAX_LINE_BYTES}. "
+                "Store large content in a file and reference its path.",
+            )
+        self._write(line)
+        return event
 
     def _write(self, line: bytes) -> None:
         fd = os.open(self.layout.events, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
@@ -280,6 +306,32 @@ class EventStore:
             expected = line_hash(body)
             count += 1
         return VerifyResult(count, True)
+
+
+class Transaction:
+    """Reads and appends made while a :meth:`EventStore.transaction` holds the lock."""
+
+    def __init__(self, store: EventStore) -> None:
+        self._store = store
+
+    def events(self) -> Iterator[dict[str, Any]]:
+        """Every event, as of now."""
+        return self._store.events()
+
+    def append(  # noqa: PLR0913 - mirrors EventStore.append
+        self,
+        event_type: str,
+        *,
+        actor: str,
+        session: str,
+        data: Mapping[str, Any] | None = None,
+        item: str | None = None,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        """Append one event without taking the lock again."""
+        return self._store._append_locked(
+            event_type, actor=actor, session=session, data=data, item=item, title=title
+        )
 
 
 class _Lock:

@@ -173,6 +173,7 @@ def test_core_schema_keys_are_documented() -> None:
         "models",
         "messaging",
         "notify",
+        "workflows",
         "forge",
     }
 

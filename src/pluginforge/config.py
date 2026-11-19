@@ -15,6 +15,7 @@ from .domain import Domain
 from .errors import ExitCode, ForgeError
 from .paths import Layout
 from .schema import Field, validate
+from .workflow import OVERRIDES_SCHEMA, apply_overrides
 
 CONFIG_SCHEMA_VERSION = 1
 
@@ -49,6 +50,7 @@ CORE_SCHEMA: Mapping[str, Field] = {
             "desk_only": Field("list", default=[], item=Field("str")),
         },
     ),
+    "workflows": OVERRIDES_SCHEMA,
     "forge": Field(
         "section",
         children={
@@ -96,6 +98,12 @@ def parse_config(text: str, domain: Domain, path: Path) -> Config:
             f"{path}: schema {data['schema']} is newer than this version supports "
             f"({CONFIG_SCHEMA_VERSION}); upgrade {domain.name}",
         )
+    if data["workflows"]:
+        apply_overrides(domain.workflows, data["workflows"], domain.all_checks, domain)
+    try:
+        domain.check_desk_only(data["notify"]["desk_only"])
+    except ValueError as exc:
+        raise ForgeError(ExitCode.DATA, "config_invalid", f"{path}: notify.{exc}") from exc
     return Config(data=data, path=path)
 
 

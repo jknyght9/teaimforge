@@ -23,6 +23,8 @@ class Field:
     - ``section``: a mapping with known ``children``; unknown keys are errors.
     - ``map``: a mapping with free-form keys whose values match ``item``.
     - ``list``: a list whose elements match ``item``.
+
+    ``nullable`` scalars also accept ``null``.
     """
 
     kind: Kind
@@ -32,6 +34,7 @@ class Field:
     children: Mapping[str, Field] | None = None
     item: Field | None = None
     minimum: int | None = None
+    nullable: bool = False
 
 
 def parse_duration(text: str) -> int | None:
@@ -89,6 +92,8 @@ def _validate_section(value: Any, spec: Field, path: str) -> dict[str, Any]:
 
 
 def _validate_scalar(value: Any, spec: Field, path: str) -> Any:
+    if value is None and spec.nullable:
+        return None
     if spec.kind == "bool":
         if not isinstance(value, bool):
             raise _fail(path, "must be true or false")

@@ -9,17 +9,90 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from .schema import Field
+from .workflow import BUILTIN_CHECKS, Check, Workflow, gate_kind_of
 
 _NAME = re.compile(r"^[a-z][a-z0-9]*$")
 _PREFIX = re.compile(r"^[A-Z][A-Z0-9]*$")
 _EVENT_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
 _ROLE = re.compile(r"^[a-z][a-z-]*$")
+_ITEM_PREFIX = re.compile(r"^[A-Z]+$")
+_GATE_KIND = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+_RULING = re.compile(r"^[a-z][a-z_]*$")
+
+#: Front-matter keys the core owns (CONTRACT §4); a domain's item schema adds others.
+CORE_FRONT_MATTER = ("schema", "id", "title", "type", "state", "created")
 
 #: Roles every domain has. The orchestrator is the main Claude Code session; the
 #: operator is the human, and is never taken from an agent definition.
 ORCHESTRATOR = "orchestrator"
 OPERATOR = "operator"
 CORE_ROLES: tuple[str, ...] = (ORCHESTRATOR, OPERATOR)
+
+
+@dataclass(frozen=True)
+class ItemType:
+    """A kind of work item: its name, ID prefix and where its primary file lives.
+
+    ``path`` is relative to the state folder and contains ``{id}``. ``body`` is
+    the new file's text after the front-matter; ``{id}`` and ``{title}`` are
+    filled in.
+    """
+
+    name: str
+    prefix: str
+    path: str = "active/{id}/spec.md"
+    initial_state: str = "INTAKE"
+    body: str = "# {id} \u2014 {title}\n"
+
+    def __post_init__(self) -> None:
+        if not _NAME.match(self.name):
+            raise ValueError(f"item type names are lowercase letters and digits: {self.name!r}")
+        if not _ITEM_PREFIX.match(self.prefix):
+            raise ValueError(f"item prefixes are uppercase letters: {self.prefix!r}")
+        parts = self.path.split("/")
+        if "{id}" not in self.path or self.path.startswith("/") or ".." in parts:
+            raise ValueError(f"item path must be relative and contain {{id}}: {self.path!r}")
+
+
+@dataclass(frozen=True)
+class GateKind:
+    """A kind of operator decision, with the rulings it can take.
+
+    ``project`` gates are not on an item. ``item_types`` limits which items the
+    gate can be opened on (empty: any). ``passing`` lists the rulings that
+    satisfy a plain ``gate:KIND`` condition. The other tuples name rulings that
+    need a ``note``, a ``review_by`` date (after today), or a ``party`` (who the
+    risk is shared with or transferred to). ``revise_targets``, when set, must
+    be given with ``revise``.
+    """
+
+    name: str
+    rulings: tuple[str, ...]
+    project: bool = False
+    item_types: tuple[str, ...] = ()
+    passing: tuple[str, ...] = ("accept",)
+    revise_targets: tuple[str, ...] = ()
+    note_required: tuple[str, ...] = ()
+    review_required: tuple[str, ...] = ()
+    party_required: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not _GATE_KIND.match(self.name):
+            raise ValueError(f"gate kinds are upper-case: {self.name!r}")
+        if not self.rulings or not all(_RULING.match(r) for r in self.rulings):
+            raise ValueError(f"{self.name}: rulings are lower-case words joined by _")
+        for label, names in (
+            ("passing", self.passing),
+            ("note_required", self.note_required),
+            ("review_required", self.review_required),
+            ("party_required", self.party_required),
+        ):
+            unknown = sorted(set(names) - set(self.rulings))
+            if unknown:
+                raise ValueError(f"{self.name}: {label} names unknown rulings {unknown}")
+        if self.revise_targets and "revise" not in self.rulings:
+            raise ValueError(f"{self.name}: revise targets without a revise ruling")
 
 
 @dataclass(frozen=True)
@@ -35,6 +108,13 @@ class Domain:
     env_prefix: str
     event_types: tuple[str, ...] = ()
     roles: tuple[str, ...] = ()
+    item_types: tuple[ItemType, ...] = ()
+    item_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
+    workflows: Mapping[str, Workflow] = field(default_factory=lambda: MappingProxyType({}))
+    checks: Mapping[str, Check] = field(default_factory=lambda: MappingProxyType({}))
+    gate_kinds: tuple[GateKind, ...] = ()
+    desk_only: tuple[str, ...] = ()
+    desk_only_item_types: tuple[str, ...] = ()
     config_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
     default_config: str = ""
 
@@ -57,6 +137,84 @@ class Domain:
                 raise ValueError(f"{role!r} is a core role; domains do not redeclare it")
         if len(set(self.roles)) != len(self.roles):
             raise ValueError("duplicate role name")
+        names = [t.name for t in self.item_types]
+        prefixes = [t.prefix for t in self.item_types]
+        if len(set(names)) != len(names) or len(set(prefixes)) != len(prefixes):
+            raise ValueError("item type names and prefixes must be unique")
+        clash = sorted(set(self.item_schema) & set(CORE_FRONT_MATTER))
+        if clash:
+            raise ValueError(f"item schema redefines core front-matter keys: {', '.join(clash)}")
+        self._check_workflows()
+        self._check_gates()
+
+    def _check_gates(self) -> None:
+        names = [k.name for k in self.gate_kinds]
+        if len(set(names)) != len(names):
+            raise ValueError("duplicate gate kind")
+        types = {t.name for t in self.item_types}
+        unknown_desk = sorted(set(self.desk_only_item_types) - types)
+        if unknown_desk:
+            raise ValueError(f"desk_only_item_types: unknown item types {', '.join(unknown_desk)}")
+        for kind in self.gate_kinds:
+            unknown = sorted(set(kind.item_types) - types)
+            if unknown:
+                raise ValueError(f"{kind.name}: unknown item types {', '.join(unknown)}")
+        self.check_desk_only(self.desk_only)
+        if self.gate_kinds:
+            checks = self.all_checks
+            for wf in self.workflows.values():
+                for cond in wf.all_conditions():
+                    if checks[cond.name].is_gate and gate_kind_of(cond) not in names:
+                        raise ValueError(f"{wf.type}: {cond} names no gate kind")
+
+    def gate_kind(self, name: str) -> GateKind | None:
+        """The gate kind called ``name``, if the domain declares it."""
+        return next((k for k in self.gate_kinds if k.name == name), None)
+
+    def check_desk_only(self, entries: tuple[str, ...] | list[str]) -> None:
+        """Every entry is ``KIND`` or ``KIND-<severity>`` for a declared kind."""
+        names = {k.name for k in self.gate_kinds}
+        for entry in entries:
+            kind = entry if entry in names else entry.rsplit("-", 1)[0]
+            if kind not in names or (kind != entry and not entry[len(kind) + 1 :]):
+                raise ValueError(f"desk_only entry {entry!r} is not a gate kind or KIND-severity")
+
+    def _check_workflows(self) -> None:
+        reused = sorted(set(self.checks) & set(BUILTIN_CHECKS))
+        if reused:
+            raise ValueError(f"checks reuse built-in names: {', '.join(reused)}")
+        if not self.workflows:
+            return
+        types = {t.name: t for t in self.item_types}
+        if set(self.workflows) != set(types):
+            raise ValueError("every item type needs exactly one workflow")
+        checks = self.all_checks
+        for name, wf in self.workflows.items():
+            if wf.initial != types[name].initial_state:
+                raise ValueError(
+                    f"{name}: workflow starts at {wf.initial} but the item type at "
+                    f"{types[name].initial_state}"
+                )
+            for t in wf.transitions:
+                for cond in t.requires:
+                    if cond.name not in checks:
+                        raise ValueError(f"{name}: unknown check {cond.name!r}")
+                    try:
+                        checks[cond.name].validate(cond.arg, self)
+                    except ValueError as exc:
+                        raise ValueError(f"{name}: {cond}: {exc}") from exc
+
+    @property
+    def all_checks(self) -> Mapping[str, Check]:
+        """Built-in checks plus the domain's."""
+        return {**BUILTIN_CHECKS, **self.checks}
+
+    def item_type(self, name: str) -> ItemType:
+        """The item type called ``name``; ``KeyError`` if there is none."""
+        for item_type in self.item_types:
+            if item_type.name == name:
+                return item_type
+        raise KeyError(name)
 
     @property
     def all_roles(self) -> tuple[str, ...]:
