@@ -76,6 +76,12 @@ def copy_tests(dest: Path, package: str) -> None:
         text = source.read_text()
         text = re.sub(r"\bfrom pluginforge\b", f"from {package}._core", text)
         text = re.sub(r"\bimport pluginforge\b", f"import {package}._core", text)
+        # Dotted module paths in strings, e.g. monkeypatch.setattr("pluginforge.items.os…").
+        text = re.sub(r"\bpluginforge\.(?=[a-z_])", f"{package}._core.", text)
+        left = re.search(r"\bpluginforge\b[.\s]", text)
+        if left:
+            line = text[: left.start()].count("\n") + 1
+            raise SystemExit(f"{source.name}:{line}: a pluginforge reference survived vendoring")
         header = (
             "# Vendored from pluginforge. Do not edit here; change pluginforge and re-vendor.\n"
         )

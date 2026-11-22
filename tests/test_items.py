@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
@@ -347,7 +348,7 @@ def test_failed_write_leaves_no_temp_file(
     def boom(*_: object) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr("pluginforge.items.os.replace", boom)
+    monkeypatch.setattr(os, "replace", boom)
     with pytest.raises(OSError, match="disk full"):
         items.create("widget", "T", {})
     folder = layout.state / "active/WID-0001"
