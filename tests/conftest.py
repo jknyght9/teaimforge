@@ -92,6 +92,7 @@ TEST_DOMAIN = Domain(
     desk_only=("BUDGET", "SCRAP", "RISK-high"),
     finding_sources=("developer", "verifier"),
     no_accept_sources=("verifier",),
+    archivers=("developer",),
     walls=(
         Wall(
             "review",

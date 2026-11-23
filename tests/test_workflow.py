@@ -22,8 +22,10 @@ from pluginforge.workflow import (
     BUILTIN_CHECKS,
     PARKED,
     Check,
+    CheckContext,
     Condition,
     apply_overrides,
+    decide,
     load_workflows,
     to_markdown,
     to_mermaid,
@@ -548,3 +550,15 @@ def test_gate_ruled_must_name_a_ruling_the_kind_has(domain: Domain, checks: dict
     text = yaml_for(transitions=[{"from": "A", "to": "B", "requires": ["gate_ruled:RISK=maybe"]}])
     with pytest.raises(ValueError, match="RISK has no ruling 'maybe'"):
         load_workflows(text, "w.yaml", checks, domain)
+
+
+def test_decide_via_a_command(domain: Domain) -> None:
+    wf = domain.workflows["widget"]
+    item = Item("WID-0001", "widget", "W", "DONE", "active/WID-0001/spec.md", "2026-01-01")
+    ctx = CheckContext(item=item, events=[], config={}, today=date(2026, 1, 2), domain=domain)
+    checks = domain.all_checks
+    assert decide(wf, ctx, "DONE", "ARCHIVED", checks=checks, via="archive").allowed
+    wrong = decide(wf, ctx, "BUILD", "ARCHIVED", checks=checks, via="archive")
+    assert (wrong.allowed, wrong.reason) == (False, "transition_not_allowed")
+    assert wrong.detail == "BUILD → ARCHIVED is not made by archive"
+    assert [t.source for t in wf.via_edges("archive")] == ["DONE", "ABANDONED"]

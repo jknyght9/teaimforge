@@ -23,7 +23,7 @@ from .domain import OPERATOR, Domain, GateKind
 from .errors import ExitCode, ForgeError
 from .events import EventStore
 from .identity import Identity
-from .items import Item, fold, parse_id
+from .items import Item, fold, parse_id, refuse_archived
 from .paths import Layout
 
 LOCAL_CHANNELS = ("tui", "console")
@@ -193,6 +193,7 @@ class Gates:
                 item = fold(events, self.domain).get(item_id)
                 if item is None:
                     raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
+                refuse_archived(item)
                 if kind.item_types and item.type not in kind.item_types:
                     raise ForgeError(
                         ExitCode.USAGE,

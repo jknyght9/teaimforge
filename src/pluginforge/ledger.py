@@ -87,6 +87,8 @@ class Ledger:
     # ------------------------------------------------------------ LEDGER.md
 
     def _group(self, item: Item) -> str:
+        if item.archived:
+            return "archived"
         if item.state == PARKED:
             return "parked"
         if item.state == ABANDONED:
@@ -121,8 +123,13 @@ class Ledger:
         groups: dict[str, list[Item]] = {
             k: [] for k in ("progress", "planned", "parked", "done", "abandoned")
         }
+        archived = 0
         for item in items:
-            groups[self._group(item)].append(item)
+            group = self._group(item)
+            if group == "archived":
+                archived += 1
+            else:
+                groups[group].append(item)
         headings = {
             "progress": "In progress",
             "planned": "Planned",
@@ -150,6 +157,12 @@ class Ledger:
                     for i in rows
                 ],
             )
+        lines += ["", f"## Archived ({archived})", ""]
+        lines.append(
+            f"{archived} rolled up under `archive/`; `{self.domain.name} show <ID>` describes one."
+            if archived
+            else "None."
+        )
         return "\n".join(lines) + "\n"
 
     # ------------------------------------------------------------ LESSONS.md

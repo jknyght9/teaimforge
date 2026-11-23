@@ -14,6 +14,7 @@ is recreated from the log with its type's starting body.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -38,7 +39,7 @@ from .items import (
 )
 from .paths import Layout
 
-INDEX_SCHEMA = 1
+INDEX_SCHEMA = 2
 _ID = re.compile(r"^([A-Z]+)-(\d+)$")
 
 _DDL = """
@@ -53,7 +54,8 @@ CREATE TABLE items (
     path TEXT NOT NULL,
     created TEXT NOT NULL,
     assignee TEXT,
-    fields TEXT NOT NULL
+    fields TEXT NOT NULL,
+    archive_sha256 TEXT
 );
 CREATE INDEX items_by_type ON items (type);
 CREATE INDEX items_by_state ON items (state);
@@ -71,6 +73,7 @@ class Repair:
 
     states_fixed: tuple[str, ...] = ()
     files_recreated: tuple[str, ...] = ()
+    archives_damaged: tuple[str, ...] = ()  # missing or not matching the logged hash
 
 
 class Index:
@@ -114,7 +117,7 @@ class Index:
                     [("schema", str(INDEX_SCHEMA)), ("size", str(tip[0])), ("last_hash", tip[1])],
                 )
                 db.executemany(
-                    "INSERT INTO items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     [
                         (
                             i.id,
@@ -126,6 +129,7 @@ class Index:
                             i.created,
                             i.assignee,
                             json.dumps(dict(i.fields), sort_keys=True),
+                            i.archive_sha256,
                         )
                         for i in items.values()
                     ],
@@ -155,7 +159,10 @@ class Index:
     ) -> list[Item]:
         """Items in ID order, filtered. ``open_only`` keeps items a workflow still works on."""
         self.ensure()
-        sql = "SELECT id, type, title, state, path, created, assignee, fields FROM items"
+        sql = (
+            "SELECT id, type, title, state, path, created, assignee, fields, archive_sha256"
+            " FROM items"
+        )
         where: list[str] = []
         args: list[Any] = []
         if type_name is not None:
@@ -179,6 +186,7 @@ class Index:
                 created=row[5],
                 assignee=row[6],
                 fields=json.loads(row[7]),
+                archive_sha256=row[8],
             )
             for row in rows
         ]
@@ -199,8 +207,16 @@ class Index:
         self.rebuild()
         fixed: list[str] = []
         recreated: list[str] = []
+        damaged: list[str] = []
         for item in fold(self.store.events(), self.domain).values():
             path = self.layout.state / item.path
+            if item.archived:
+                # A rollup cannot be rebuilt from the log: report it, never rewrite it.
+                if not path.is_file() or (
+                    hashlib.sha256(path.read_bytes()).hexdigest() != item.archive_sha256
+                ):
+                    damaged.append(item.id)
+                continue
             if not path.is_file():
                 _write_atomic(path, self._fresh_file(item))
                 recreated.append(item.id)
@@ -211,7 +227,7 @@ class Index:
                 front["title"] = item.title
                 _write_atomic(path, render_front_matter(front, self.domain) + body)
                 fixed.append(item.id)
-        return Repair(tuple(fixed), tuple(recreated))
+        return Repair(tuple(fixed), tuple(recreated), tuple(damaged))
 
     def _fresh_file(self, item: Item) -> str:
         try:

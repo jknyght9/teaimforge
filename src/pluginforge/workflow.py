@@ -115,6 +115,10 @@ class Workflow:
         """The alternatives for ``source → target``."""
         return tuple(t for t in self.transitions if t.source == source and t.target == target)
 
+    def via_edges(self, via: str) -> tuple[Transition, ...]:
+        """The transitions only the ``via`` command makes."""
+        return tuple(t for t in self.transitions if t.via == via)
+
     def targets(self, source: str) -> tuple[str, ...]:
         """Where ``move`` can take an item from ``source``."""
         found: dict[str, None] = {}
@@ -616,9 +620,19 @@ def decide(  # noqa: PLR0913 - the item, where it is and where it goes, plus con
     *,
     checks: Mapping[str, Check],
     parked_from: str | None = None,
+    via: str | None = None,
 ) -> Decision:
-    """Whether ``ctx.item`` may move from ``current`` to ``target``, and why not."""
+    """Whether ``ctx.item`` may move from ``current`` to ``target``, and why not.
+
+    With ``via``, only that command's edges count: this is how a command such as
+    ``archive`` asks for the transition ``move`` refuses with ``use_command``.
+    """
     arrow = f"{current} → {target}"
+    if via is not None:
+        own = [e for e in wf.edges(current, target) if e.via == via]
+        if not own:
+            return Decision(False, "transition_not_allowed", f"{arrow} is not made by {via}")
+        return _first_passing(own, ctx, checks, arrow)
     if target not in (*wf.states, *RESERVED_STATES):
         return Decision(
             False, "unknown_state", f"{target} is not a {wf.type} state: {', '.join(wf.states)}"

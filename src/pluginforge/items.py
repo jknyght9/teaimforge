@@ -88,6 +88,12 @@ class Item:
     created: str  # UTC date, YYYY-MM-DD
     fields: Mapping[str, Any] = field(default_factory=dict)
     assignee: str | None = None
+    archive_sha256: str | None = None  # set once the item is rolled up (archive.py)
+
+    @property
+    def archived(self) -> bool:
+        """Whether the item is now one archive file, frozen."""
+        return self.archive_sha256 is not None
 
     def label(self) -> str:
         """``ID — title``, the form every human-facing reference uses."""
@@ -133,10 +139,23 @@ def fold(events: Iterable[Mapping[str, Any]], domain: Domain) -> dict[str, Item]
             if kind == "renamed":
                 items[item_id] = replace(current, title=data["to"])
             elif kind == "state":
-                items[item_id] = replace(current, state=data["to"])
+                items[item_id] = replace(
+                    current,
+                    state=data["to"],
+                    path=data.get("path", current.path),
+                    archive_sha256=data.get("sha256", current.archive_sha256),
+                )
             elif kind == "assigned":
                 items[item_id] = replace(current, assignee=data["role"])
     return items
+
+
+def refuse_archived(item: Item) -> None:
+    """REFUSED: an archived item is frozen."""
+    if item.archived:
+        raise ForgeError(
+            ExitCode.REFUSED, "item_archived", f"{item.label()} is archived at {item.path}"
+        )
 
 
 def next_id(events: Iterable[Mapping[str, Any]], prefix: str) -> str:
@@ -268,8 +287,12 @@ class Items:
 
     def get(self, item_id: str) -> Item:
         """One item; NOT_FOUND if the log has never created it."""
+        return self.get_from(self.store.events(), item_id)
+
+    def get_from(self, events: Iterable[Mapping[str, Any]], item_id: str) -> Item:
+        """One item from ``events`` (for callers inside a transaction)."""
         parse_id(item_id)
-        item = self.all().get(item_id)
+        item = fold(events, self.domain).get(item_id)
         if item is None:
             raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
         return item
@@ -355,6 +378,7 @@ class Items:
                 parse_id(item_id)
                 raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
             enforce_item_write(tx, self.domain, who, item.type, item_id)
+            refuse_archived(item)
             if title == item.title:
                 return item, item.title
             target = self.file(item)
@@ -386,6 +410,7 @@ class Items:
                 parse_id(item_id)
                 raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
             enforce_item_write(tx, self.domain, who, item.type, item_id)
+            refuse_archived(item)
             data: dict[str, Any] = {"role": role}
             if task:
                 data["task"] = task

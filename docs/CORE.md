@@ -90,6 +90,7 @@ DOMAIN = Domain(
     roles=("developer", ...),  # added to the core roles
     item_types=(ItemType("feature", "FEAT"), ...),  # name, ID prefix, primary file
     item_schema={...},  # front-matter fields beyond the core's
+    archivers=("presenter",),  # team roles that may archive, beside the core roles
     # later features add: workflows, gates, checks
 )
 ```
@@ -313,7 +314,25 @@ missing primary file is recreated from the log with its type's starting body.
 done and abandoned) and `lessons/LESSONS.md` (every lesson, and lessons by
 tag). Nothing in them depends on the clock, so the same log always produces the
 same bytes; a check regenerates them in memory and compares, which also catches
-hand edits.
+hand edits. Archived items are counted, not listed, so the ledger stays short.
+
+### Archive
+
+`pluginforge.archive.Archiver` rolls a closed item up into `archive/<ID>.md`
+and removes its folder. An item is archivable from any state that has a
+`via: archive` transition in its workflow (usually `DONE` and `ABANDONED`).
+Only the core roles and the domain's `archivers` may archive, and walls on the
+item type still apply.
+
+The rollup holds the item's front-matter, its history, gates, findings and
+lessons, then every file from its folder in a fenced block. Links and non-UTF-8
+files are refused rather than skipped, so nothing is lost silently.
+
+The rollup cannot be rebuilt from the log, so it is written before the `state`
+event, which records its path and SHA-256; the folder is removed last. Running
+`archive` again finishes an interrupted run. An archived item is frozen: rename,
+assign, gates and moves are refused, and `reindex` reports a missing or altered
+rollup instead of rewriting it.
 
 ### Config
 
@@ -392,9 +411,9 @@ decisions and unreleased work — not as hidden code.
 | Walls: information barriers and protected files, item-write checks, lane-guard hook | Done (FEAT-0009) |
 | Index: SQLite cache, freshness check, list queries, reindex repairs | Done (FEAT-0010) |
 | Ledger: LEDGER.md and LESSONS.md, byte-for-byte staleness check | Done (FEAT-0011) |
-| Archive | Next |
-| Gates engine and universal gates | Next |
-| Messages, index, ledger, archive, migrations, private state | Then |
+| Archive: rollup with recorded hash, frozen archived items, resumable | Done (FEAT-0012) |
+| Migrations | Next |
+| Private state, backup and restore | Then |
 
 ---
 

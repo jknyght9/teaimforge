@@ -172,6 +172,7 @@ class Domain:
     no_accept_sources: tuple[str, ...] = ()
     message_rules: tuple[MessageRule, ...] = ()
     walls: tuple[Wall, ...] = ()
+    archivers: tuple[str, ...] = ()  # team roles that may archive, beside the core roles
     config_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
     default_config: str = ""
 
@@ -206,6 +207,9 @@ class Domain:
         self._check_findings()
         self._check_messages()
         self._check_walls()
+        unknown = sorted(set(self.archivers) - set(self.roles))
+        if unknown:
+            raise ValueError(f"archivers: not domain roles: {', '.join(unknown)}")
 
     def _check_walls(self) -> None:
         names = [w.name for w in self.walls]
