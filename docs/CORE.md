@@ -294,6 +294,18 @@ Limits: a search started above a walled folder is not blocked, and a Bash
 command can reach a path without naming it. Agent definitions keep each role's
 tools narrow; the hook is the backstop, and it logs every attempt.
 
+### Index
+
+`<state_dir>/.index.sqlite` is a query cache generated from the log, and safe to
+delete. It records the log's size and the hash of its last line; when either
+differs, `pluginforge.index.Index` rebuilds it from a full replay before
+answering, writing a new file and renaming it into place. Queries return items
+in ID order and always equal a direct replay of the log (`index.replay`).
+
+`Index.reindex` rebuilds it and repairs the item files: a front-matter `state`
+or `title` that disagrees with the log is rewritten (the log wins), and a
+missing primary file is recreated from the log with its type's starting body.
+
 ### Config
 
 `<state_dir>/config.yaml` has a core part and a domain part, validated together.
@@ -369,7 +381,8 @@ decisions and unreleased work — not as hidden code.
 | Findings and lessons; item view for `show` | Done (FEAT-0007) |
 | Messages: relay, allowed pairs, blocked attempts on the log, states | Done (FEAT-0008) |
 | Walls: information barriers and protected files, item-write checks, lane-guard hook | Done (FEAT-0009) |
-| Index and queries | Next |
+| Index: SQLite cache, freshness check, list queries, reindex repairs | Done (FEAT-0010) |
+| Ledger | Next |
 | Gates engine and universal gates | Next |
 | Messages, index, ledger, archive, migrations, private state | Then |
 

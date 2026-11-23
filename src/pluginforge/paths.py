@@ -34,6 +34,11 @@ class Layout:
     def lock(self) -> Path:
         return self.state / ".lock"
 
+    @property
+    def index(self) -> Path:
+        """The generated query cache; safe to delete."""
+        return self.state / ".index.sqlite"
+
 
 def find_root(domain: Domain, start: Path | None = None, explicit: Path | None = None) -> Layout:
     """The project whose state folder is ``explicit`` or the nearest one above ``start``."""

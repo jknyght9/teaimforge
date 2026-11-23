@@ -262,6 +262,13 @@ class EventStore:
         body = data[:-1]
         return body.rsplit(b"\n", 1)[-1]
 
+    def tip(self) -> tuple[int, str]:
+        """``(size in bytes, hash of the last line)``: cheap proof the log has not changed."""
+        path = self.layout.events
+        size = path.stat().st_size if path.exists() else 0
+        last = self._last_line()
+        return size, GENESIS_PREV if last is None else line_hash(last)
+
     # ---------------------------------------------------------------- reading
 
     def lines(self) -> Iterator[tuple[int, bytes]]:
