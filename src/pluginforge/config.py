@@ -15,9 +15,9 @@ from .domain import Domain
 from .errors import ExitCode, ForgeError
 from .paths import Layout
 from .schema import Field, validate
+from .upgrade import upgrade
+from .versions import CONFIG_SCHEMA_VERSION
 from .workflow import OVERRIDES_SCHEMA, apply_overrides
-
-CONFIG_SCHEMA_VERSION = 1
 
 AUTONOMY = ("supervised", "gated", "unattended")
 
@@ -90,6 +90,7 @@ def parse_config(text: str, domain: Domain, path: Path) -> Config:
         raise ForgeError(ExitCode.DATA, "config_parse", f"{path}: {exc}") from exc
     if raw is None:
         raw = {}
+    raw = upgrade("config", raw, domain, str(path))
     data = validate(raw, schema_for(domain), "")
     if data["schema"] > CONFIG_SCHEMA_VERSION:
         raise ForgeError(

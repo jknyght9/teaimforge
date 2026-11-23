@@ -36,7 +36,6 @@ from .errors import ExitCode, ForgeError
 from .events import EventStore
 from .identity import Identity
 from .items import (
-    FRONT_MATTER_SCHEMA_VERSION,
     Item,
     Items,
     _write_atomic,
@@ -44,6 +43,7 @@ from .items import (
     render_front_matter,
 )
 from .paths import Layout
+from .versions import FRONT_MATTER_SCHEMA_VERSION
 from .views import ItemView, describe_item
 from .walls import enforce_item_write
 from .workflow import CheckContext, decide

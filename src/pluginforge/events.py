@@ -30,8 +30,9 @@ from .domain import Domain
 from .errors import ExitCode, ForgeError
 from .paths import Layout
 from .ulid import is_ulid, new_ulid
+from .upgrade import upgrade
+from .versions import EVENT_SCHEMA_VERSION
 
-EVENT_SCHEMA_VERSION = 1
 MAX_LINE_BYTES = 64 * 1024
 DEFAULT_LOCK_TIMEOUT = 10.0
 
@@ -54,6 +55,7 @@ CORE_EVENT_TYPES: tuple[str, ...] = (
     "agent_start",
     "agent_stop",
     "tool_use",
+    "migrated",
 )
 
 GENESIS_PREV = "sha256:" + hashlib.sha256(b"").hexdigest()
@@ -100,7 +102,9 @@ def check_envelope(
     if extra:
         raise ValueError(f"unknown field {extra[0]!r}")
     if event["v"] != EVENT_SCHEMA_VERSION or isinstance(event["v"], bool):
-        raise ValueError(f"unsupported event version {event['v']!r}")
+        newer = isinstance(event["v"], int) and event["v"] > EVENT_SCHEMA_VERSION
+        hint = "; upgrade to a newer release" if newer else ""
+        raise ValueError(f"unsupported event version {event['v']!r}{hint}")
     event_id = event["id"]
     if not (isinstance(event_id, str) and event_id.startswith("evt_") and is_ulid(event_id[4:])):
         raise ValueError(f"malformed id {event_id!r}")
@@ -285,7 +289,7 @@ class EventStore:
             if not raw.endswith(b"\n"):
                 raise ForgeError(ExitCode.DATA, "log_truncated", f"line {number} is incomplete")
             try:
-                event = json.loads(raw)
+                event = upgrade("events", json.loads(raw), self.domain, f"line {number}")
                 check_envelope(event)
             except (ValueError, TypeError) as exc:
                 raise ForgeError(ExitCode.DATA, "event_invalid", f"line {number}: {exc}") from exc
@@ -301,9 +305,10 @@ class EventStore:
             body = raw[:-1]
             try:
                 event = json.loads(body)
-                check_envelope(event)
-            except (ValueError, TypeError) as exc:
-                return VerifyResult(count, False, number, f"malformed event: {exc}")
+                check_envelope(upgrade("events", event, self.domain, f"line {number}"))
+            except (ValueError, TypeError, ForgeError) as exc:
+                detail = exc.detail if isinstance(exc, ForgeError) else str(exc)
+                return VerifyResult(count, False, number, f"malformed event: {detail}")
             if body != serialize(event):
                 return VerifyResult(count, False, number, "line is not in canonical form")
             if event["prev"] != expected:

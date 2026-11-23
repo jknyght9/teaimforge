@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
+from typing import Any
 
 from .schema import Field
+from .versions import VERSIONED
 from .workflow import BUILTIN_CHECKS, Check, Workflow, gate_kind_of
 
 _NAME = re.compile(r"^[a-z][a-z0-9]*$")
@@ -99,6 +101,21 @@ ANY_ROLE = "*"
 
 
 @dataclass(frozen=True)
+class Migration:
+    """Upgrade one record of ``kind`` from ``from_version`` to ``from_version + 1``.
+
+    ``kind`` is ``events``, ``front_matter`` or ``config``. ``apply`` gets a copy
+    of the record and returns the upgraded record; the version key is set for
+    it. An event's ``id``, ``ts`` and ``prev`` are kept whatever it returns.
+    """
+
+    kind: str
+    from_version: int
+    apply: Callable[[dict[str, Any]], dict[str, Any]]
+    summary: str
+
+
+@dataclass(frozen=True)
 class Wall:
     """Something a role may not read or write (CONTRACT §9.1).
 
@@ -173,6 +190,7 @@ class Domain:
     message_rules: tuple[MessageRule, ...] = ()
     walls: tuple[Wall, ...] = ()
     archivers: tuple[str, ...] = ()  # team roles that may archive, beside the core roles
+    migrations: tuple[Migration, ...] = ()
     config_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
     default_config: str = ""
 
@@ -210,6 +228,27 @@ class Domain:
         unknown = sorted(set(self.archivers) - set(self.roles))
         if unknown:
             raise ValueError(f"archivers: not domain roles: {', '.join(unknown)}")
+        self._check_migrations()
+
+    def _check_migrations(self) -> None:
+        """Each kind's migrations form one unbroken chain ending at the current version."""
+        for kind in sorted({m.kind for m in self.migrations}):
+            if kind not in VERSIONED:
+                raise ValueError(f"migrations: unknown kind {kind!r}")
+            current = VERSIONED[kind][1]
+            steps = sorted(m.from_version for m in self.migrations if m.kind == kind)
+            if len(set(steps)) != len(steps):
+                raise ValueError(f"migrations: two {kind} migrations from the same version")
+            if steps != list(range(steps[0], current)) or steps[0] < 0:
+                raise ValueError(
+                    f"migrations: {kind} steps {steps} must run unbroken up to {current}"
+                )
+
+    def migration(self, kind: str, from_version: int) -> Migration | None:
+        return next(
+            (m for m in self.migrations if m.kind == kind and m.from_version == from_version),
+            None,
+        )
 
     def _check_walls(self) -> None:
         names = [w.name for w in self.walls]

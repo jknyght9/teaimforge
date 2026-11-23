@@ -31,6 +31,8 @@ from .events import EventStore
 from .identity import Identity
 from .paths import Layout
 from .schema import Field, validate
+from .upgrade import upgrade
+from .versions import FRONT_MATTER_SCHEMA_VERSION
 from .walls import enforce_item_write
 from .workflow import (
     PARKED,
@@ -41,7 +43,6 @@ from .workflow import (
     decide,
 )
 
-FRONT_MATTER_SCHEMA_VERSION = 1
 MAX_TITLE = 80
 MAX_NOTE = 2000
 
@@ -210,6 +211,25 @@ def _front_matter_schema(domain: Domain) -> Field:
 
 def parse_item_file(text: str, domain: Domain, where: str) -> tuple[dict[str, Any], str]:
     """``(front_matter, body)``. Malformed or unknown keys are DATA errors."""
+    raw, body = split_front_matter(text, where)
+    raw = upgrade("front_matter", raw, domain, where)
+    try:
+        values = validate(raw, _front_matter_schema(domain), "")
+    except ForgeError as err:
+        raise ForgeError(ExitCode.DATA, "front_matter_invalid", f"{where}: {err.detail}") from err
+    if values["schema"] != FRONT_MATTER_SCHEMA_VERSION:
+        newer = values["schema"] > FRONT_MATTER_SCHEMA_VERSION
+        hint = "; upgrade to a newer release" if newer else ""
+        raise ForgeError(
+            ExitCode.DATA,
+            "front_matter_invalid",
+            f"{where}: unsupported front-matter schema {values['schema']!r}{hint}",
+        )
+    return values, body
+
+
+def split_front_matter(text: str, where: str) -> tuple[Any, str]:
+    """``(raw front-matter as parsed YAML, body)``, not yet validated or upgraded."""
     if not text.startswith(_FENCE):
         raise ForgeError(ExitCode.DATA, "front_matter_invalid", f"{where}: no front-matter")
     end = text.find("\n" + _FENCE, len(_FENCE) - 1)
@@ -220,20 +240,9 @@ def parse_item_file(text: str, domain: Domain, where: str) -> tuple[dict[str, An
     block = text[len(_FENCE) : end + 1]
     body = text[end + 1 + len(_FENCE) :]
     try:
-        raw = yaml.safe_load(block)
+        return yaml.safe_load(block), body
     except yaml.YAMLError as exc:
         raise ForgeError(ExitCode.DATA, "front_matter_invalid", f"{where}: {exc}") from exc
-    try:
-        values = validate(raw, _front_matter_schema(domain), "")
-    except ForgeError as err:
-        raise ForgeError(ExitCode.DATA, "front_matter_invalid", f"{where}: {err.detail}") from err
-    if values["schema"] != FRONT_MATTER_SCHEMA_VERSION:
-        raise ForgeError(
-            ExitCode.DATA,
-            "front_matter_invalid",
-            f"{where}: unsupported front-matter schema {values['schema']!r}",
-        )
-    return values, body
 
 
 def _write_atomic(path: Path, text: str) -> None:

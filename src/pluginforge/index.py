@@ -30,7 +30,6 @@ from .domain import Domain
 from .errors import ExitCode, ForgeError
 from .events import EventStore
 from .items import (
-    FRONT_MATTER_SCHEMA_VERSION,
     Item,
     _write_atomic,
     fold,
@@ -38,6 +37,7 @@ from .items import (
     render_front_matter,
 )
 from .paths import Layout
+from .versions import FRONT_MATTER_SCHEMA_VERSION
 
 INDEX_SCHEMA = 2
 _ID = re.compile(r"^([A-Z]+)-(\d+)$")

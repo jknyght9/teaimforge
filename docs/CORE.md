@@ -91,6 +91,7 @@ DOMAIN = Domain(
     item_types=(ItemType("feature", "FEAT"), ...),  # name, ID prefix, primary file
     item_schema={...},  # front-matter fields beyond the core's
     archivers=("presenter",),  # team roles that may archive, beside the core roles
+    migrations=(),  # Migration steps for older records (see Migrations)
     # later features add: workflows, gates, checks
 )
 ```
@@ -334,6 +335,34 @@ event, which records its path and SHA-256; the folder is removed last. Running
 assign, gates and moves are refused, and `reindex` reports a missing or altered
 rollup instead of rewriting it.
 
+### Migrations
+
+Schema versions live in `pluginforge.versions`: events (`v`), item
+front-matter (`schema`) and `config.yaml` (`schema`), all 1 today. A reader of
+version N accepts every record of version N or lower: each reader calls
+`upgrade()` before validating, which applies the domain's `migrations` one step
+at a time, so the rest of the core only ever sees current records. An older
+record with no migration path is a DATA error (`migration_missing`); a newer one
+says to upgrade the release.
+
+```python
+Migration("events", 0, rename_role_to_actor, "role became actor")
+```
+
+A `Migration` upgrades one record of a kind from `from_version` to
+`from_version + 1`. Each kind's migrations must form an unbroken chain ending
+at the current version, or the domain refuses to build. A migration cannot
+change an event's `id`, `ts` or `prev`.
+
+`pluginforge.migrate.Migrator` makes the upgrade permanent. `plan()` is
+read-only and names what is old. `run()` is operator-only and, under the store
+lock: copies every file it will change into `migrations/<UTC time>/`; rewrites
+the log with the same IDs and timestamps and a fresh hash chain; rewrites old
+item front-matter and `config.yaml` (an old config's comments stay in the
+copy); and appends a `migrated` event with the backup's path and the old log's
+last hash. With nothing old it does nothing. Archive rollups are never
+rewritten; they are upgraded on read.
+
 ### Config
 
 `<state_dir>/config.yaml` has a core part and a domain part, validated together.
@@ -412,8 +441,8 @@ decisions and unreleased work — not as hidden code.
 | Index: SQLite cache, freshness check, list queries, reindex repairs | Done (FEAT-0010) |
 | Ledger: LEDGER.md and LESSONS.md, byte-for-byte staleness check | Done (FEAT-0011) |
 | Archive: rollup with recorded hash, frozen archived items, resumable | Done (FEAT-0012) |
-| Migrations | Next |
-| Private state, backup and restore | Then |
+| Migrations: upgrade on read, `migrate` with backup and re-chained log | Done (FEAT-0014) |
+| Private state, backup and restore | Next |
 
 ---
 
