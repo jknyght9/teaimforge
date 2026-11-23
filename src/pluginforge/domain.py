@@ -99,6 +99,36 @@ ANY_ROLE = "*"
 
 
 @dataclass(frozen=True)
+class Wall:
+    """Something a role may not read or write (CONTRACT §9.1).
+
+    ``applies_to`` lists restricted roles; ``*`` means every agent role (team
+    roles, the orchestrator, and agents with no role), less ``exempt``. The
+    operator is never restricted. Path patterns are relative to the repository
+    root, or start with ``~/`` for the user's home; ``{state}`` is the state
+    folder, ``{item}`` an item ID, ``*`` one path segment and ``**`` any depth.
+    A pattern with ``{item}`` applies only while that item is in one of
+    ``while_states`` (if given). ``item_types`` are item types the restricted
+    roles may not write through the CLI.
+    """
+
+    name: str
+    applies_to: tuple[str, ...]
+    exempt: tuple[str, ...] = ()
+    read: tuple[str, ...] = ()
+    write: tuple[str, ...] = ()
+    item_types: tuple[str, ...] = ()
+    while_states: tuple[str, ...] = ()
+    reason: str = ""
+
+    def restricts(self, role: str | None) -> bool:
+        """Whether ``role`` (``None``: an agent with no role) is behind this wall."""
+        if role == OPERATOR or (role is not None and role in self.exempt):
+            return False
+        return ANY_ROLE in self.applies_to or (role is not None and role in self.applies_to)
+
+
+@dataclass(frozen=True)
 class MessageRule:
     """Who may message whom, and in which kinds (empty: every kind).
 
@@ -141,6 +171,7 @@ class Domain:
     finding_sources: tuple[str, ...] = ()
     no_accept_sources: tuple[str, ...] = ()
     message_rules: tuple[MessageRule, ...] = ()
+    walls: tuple[Wall, ...] = ()
     config_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
     default_config: str = ""
 
@@ -174,6 +205,26 @@ class Domain:
         self._check_gates()
         self._check_findings()
         self._check_messages()
+        self._check_walls()
+
+    def _check_walls(self) -> None:
+        names = [w.name for w in self.walls]
+        if len(set(names)) != len(names):
+            raise ValueError("duplicate wall name")
+        known = {*self.all_roles, ANY_ROLE}
+        types = {t.name for t in self.item_types}
+        for wall in self.walls:
+            unknown = sorted(set((*wall.applies_to, *wall.exempt)) - known)
+            if unknown or not wall.applies_to:
+                raise ValueError(f"wall {wall.name}: unknown roles {', '.join(unknown)}")
+            if not (wall.read or wall.write or wall.item_types):
+                raise ValueError(f"wall {wall.name} denies nothing")
+            bad_types = sorted(set(wall.item_types) - types)
+            if bad_types:
+                raise ValueError(f"wall {wall.name}: unknown item types {', '.join(bad_types)}")
+            for pattern in (*wall.read, *wall.write):
+                if pattern.startswith("/") or ".." in pattern.split("/"):
+                    raise ValueError(f"wall {wall.name}: {pattern!r} must be relative or ~/")
 
     def _check_messages(self) -> None:
         known = {*self.roles, ANY_ROLE}

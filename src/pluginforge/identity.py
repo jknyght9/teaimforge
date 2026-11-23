@@ -26,7 +26,7 @@ import json
 import os
 import re
 import shlex
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Literal
@@ -236,17 +236,24 @@ def identity_hook(domain: Domain, hook_input: Mapping[str, Any]) -> HookDecision
     return HookDecision("allow", f"{cli} runs {who}", updated)
 
 
-def run_hook(domain: Domain, stdin_text: str) -> str:
+def run_hook(
+    domain: Domain,
+    stdin_text: str,
+    hook: Callable[[Domain, Mapping[str, Any]], HookDecision] | None = None,
+) -> str:
     """Hook entry point: hook input JSON in, hook output JSON (or nothing) out.
 
-    Fails closed: input that cannot be read is denied rather than let through.
+    ``hook`` defaults to :func:`identity_hook`. Fails closed: input that cannot
+    be read, or a hook that fails, is denied rather than let through.
     """
     try:
         hook_input = json.loads(stdin_text)
         if not isinstance(hook_input, dict):
             raise TypeError("hook input is not an object")
-        decision = identity_hook(domain, hook_input)
+        decision = (hook or identity_hook)(domain, hook_input)
     except (ValueError, TypeError) as exc:
-        decision = HookDecision("deny", f"The identity hook could not read its input: {exc}")
+        decision = HookDecision("deny", f"The hook could not read its input: {exc}")
+    except ForgeError as err:
+        decision = HookDecision("deny", f"The hook failed closed: {err.reason}: {err.detail}")
     doc = decision.output()
     return "" if doc is None else json.dumps(doc, sort_keys=True, separators=(",", ":"))

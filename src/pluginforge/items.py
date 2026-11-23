@@ -31,6 +31,7 @@ from .events import EventStore
 from .identity import Identity
 from .paths import Layout
 from .schema import Field, validate
+from .walls import enforce_item_write
 from .workflow import (
     PARKED,
     RESERVED_STATES,
@@ -301,6 +302,7 @@ class Items:
         except ForgeError as err:
             raise ForgeError(ExitCode.USAGE, "invalid_field", err.detail) from err
         with self.store.transaction() as tx:
+            enforce_item_write(tx, self.domain, who, item_type.name, f"new {item_type.name}")
             item_id = next_id(tx.events(), item_type.prefix)
             path = item_type.path.format(id=item_id)
             target = self.layout.state / path
@@ -352,6 +354,7 @@ class Items:
             if item is None:
                 parse_id(item_id)
                 raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
+            enforce_item_write(tx, self.domain, who, item.type, item_id)
             if title == item.title:
                 return item, item.title
             target = self.file(item)
@@ -382,6 +385,7 @@ class Items:
             if item is None:
                 parse_id(item_id)
                 raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
+            enforce_item_write(tx, self.domain, who, item.type, item_id)
             data: dict[str, Any] = {"role": role}
             if task:
                 data["task"] = task

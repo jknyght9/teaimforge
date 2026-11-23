@@ -23,6 +23,7 @@ from .events import EventStore
 from .identity import Identity
 from .items import fold, parse_id
 from .paths import Layout
+from .walls import enforce_item_write
 
 RESOLUTIONS = ("fixed", "accepted", "invalid")
 MAX_SUMMARY = 500
@@ -172,6 +173,7 @@ class Findings:
             item = fold(events, self.domain).get(item_id)
             if item is None:
                 raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
+            enforce_item_write(tx, self.domain, who, item.type, item_id)
             workflow = self.domain.workflows.get(item.type)
             if workflow is not None and not workflow.is_open(item.state):
                 raise ForgeError(
@@ -249,6 +251,8 @@ class Findings:
                     ExitCode.REFUSED, "operator_only", "only the operator accepts a finding"
                 )
             item = fold(events, self.domain).get(item_id)
+            if item is not None:
+                enforce_item_write(tx, self.domain, who, item.type, finding_id)
             data = {"finding_id": finding_id, "how": how, "verified_by": who.role}
             tx.append(
                 "finding_resolved",

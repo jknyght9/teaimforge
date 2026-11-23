@@ -267,6 +267,33 @@ can remove pairs but never add one.
 | Body | 1-8 KiB of UTF-8; larger content goes in a file, referenced by path |
 | States | `sent` → `delivered` (orchestrator) → `acked` or `snoozed` (the recipient); a snoozed message is delivered again once `until` passes |
 
+### Walls
+
+A wall is something certain roles may not read or write. A domain declares its
+walls (`Wall`): who is restricted (`applies_to`, with `*` for every agent role,
+less `exempt`; the operator never is), path patterns denied for reading and
+for writing, item types the restricted roles may not write through the CLI,
+and the item states during which `{item}` patterns apply.
+
+Patterns are relative to the repository root, or start with `~/` for the
+user's home. `{state}` is the state folder, `{item}` an item ID, `*` one path
+segment and `**` any depth:
+
+```python
+Wall("verifier", ("verifier",), read=("{state}/active/{item}/notes/**",), while_states=("VERIFY",))
+```
+
+Every refusal writes a `wall_violation` event (`wall`, `action`, `attempted`,
+`denied: true`, and `agent_type` for an agent with no role) and exits 2 with
+reason `wall`. Item writes are checked inside `Items` and `Findings`; file
+access is checked by `pluginforge.walls.lane_guard_hook`, a PreToolUse hook for
+Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep and the paths a Bash
+command names.
+
+Limits: a search started above a walled folder is not blocked, and a Bash
+command can reach a path without naming it. Agent definitions keep each role's
+tools narrow; the hook is the backstop, and it logs every attempt.
+
 ### Config
 
 `<state_dir>/config.yaml` has a core part and a domain part, validated together.
@@ -341,7 +368,8 @@ decisions and unreleased work — not as hidden code.
 | Gates: kinds with their own rulings, open/rule/list, operator-only, desk-only baseline and item types, abandon gates | Done (FEAT-0006) |
 | Findings and lessons; item view for `show` | Done (FEAT-0007) |
 | Messages: relay, allowed pairs, blocked attempts on the log, states | Done (FEAT-0008) |
-| Walls (lanes, information barriers) | Next |
+| Walls: information barriers and protected files, item-write checks, lane-guard hook | Done (FEAT-0009) |
+| Index and queries | Next |
 | Gates engine and universal gates | Next |
 | Messages, index, ledger, archive, migrations, private state | Then |
 

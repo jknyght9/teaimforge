@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from pluginforge.config import init_project
-from pluginforge.domain import Domain, GateKind, ItemType, MessageRule
+from pluginforge.domain import Domain, GateKind, ItemType, MessageRule, Wall
 from pluginforge.events import EventStore
 from pluginforge.paths import Layout
 from pluginforge.schema import Field
@@ -92,6 +92,23 @@ TEST_DOMAIN = Domain(
     desk_only=("BUDGET", "SCRAP", "RISK-high"),
     finding_sources=("developer", "verifier"),
     no_accept_sources=("verifier",),
+    walls=(
+        Wall(
+            "review",
+            ("verifier",),
+            read=("{state}/active/{item}/notes/**",),
+            write=("{state}/active/{item}/notes/**",),
+            while_states=("REVIEW",),
+            reason="the reviewer judges the work, not the notes",
+        ),
+        Wall("gizmos", ("*",), exempt=("developer",), item_types=("gizmo",)),
+        Wall(
+            "state",
+            ("*",),
+            read=("{state}/events.jsonl",),
+            write=("{state}/events.jsonl", "{state}/config.yaml", ".claude/**", "~/.claude/**"),
+        ),
+    ),
     message_rules=(
         MessageRule(("developer",), ("verifier",), ("question",)),
         MessageRule(("verifier",), ("developer",)),
