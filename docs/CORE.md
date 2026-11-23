@@ -306,6 +306,15 @@ in ID order and always equal a direct replay of the log (`index.replay`).
 or `title` that disagrees with the log is rewritten (the log wins), and a
 missing primary file is recreated from the log with its type's starting body.
 
+### Ledger
+
+`pluginforge.ledger.Ledger` generates two readable views from the log:
+`LEDGER.md` (what needs the operator, then items in progress, planned, parked,
+done and abandoned) and `lessons/LESSONS.md` (every lesson, and lessons by
+tag). Nothing in them depends on the clock, so the same log always produces the
+same bytes; a check regenerates them in memory and compares, which also catches
+hand edits.
+
 ### Config
 
 `<state_dir>/config.yaml` has a core part and a domain part, validated together.
@@ -382,7 +391,8 @@ decisions and unreleased work — not as hidden code.
 | Messages: relay, allowed pairs, blocked attempts on the log, states | Done (FEAT-0008) |
 | Walls: information barriers and protected files, item-write checks, lane-guard hook | Done (FEAT-0009) |
 | Index: SQLite cache, freshness check, list queries, reindex repairs | Done (FEAT-0010) |
-| Ledger | Next |
+| Ledger: LEDGER.md and LESSONS.md, byte-for-byte staleness check | Done (FEAT-0011) |
+| Archive | Next |
 | Gates engine and universal gates | Next |
 | Messages, index, ledger, archive, migrations, private state | Then |
 
