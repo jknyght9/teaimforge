@@ -238,7 +238,7 @@ def test_rewritten_command_runs_with_the_pinned_role(domain: Domain, tmp_path: P
     decision = identity_hook(domain, bash(f"{fake} new feature 'a b'", "verifier"))
     assert decision.updated_input is not None
     result = subprocess.run(
-        ["bash", "-c", decision.updated_input["command"]],  # noqa: S607
+        ["bash", "-c", decision.updated_input["command"]],
         capture_output=True,
         text=True,
         check=True,

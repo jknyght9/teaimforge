@@ -56,6 +56,8 @@ CORE_EVENT_TYPES: tuple[str, ...] = (
     "agent_stop",
     "tool_use",
     "migrated",
+    "backed_up",
+    "restored",
 )
 
 GENESIS_PREV = "sha256:" + hashlib.sha256(b"").hexdigest()

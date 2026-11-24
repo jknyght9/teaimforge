@@ -363,6 +363,28 @@ copy); and appends a `migrated` event with the backup's path and the old log's
 last hash. With nothing old it does nothing. Archive rollups are never
 rewritten; they are upgraded on read.
 
+### Private state and backups
+
+`init_project` makes the state folder a git repository of its own (when git is
+installed), with a `.gitignore` for the lock, the index cache and interrupted
+writes. The product repository ignores the folder, so the two never share
+history.
+
+`pluginforge.backup.Backups` is operator-only. `create(to, recipients, project)`
+streams a gzipped tar of the state folder, git history included, straight into
+`age`, so no unencrypted copy touches the disk, and writes
+`<to>/<project>-<UTC time>.tar.gz.age` (mode 0600). It refuses a folder inside
+the project, a link in the state folder, and recipients that are not age or SSH
+public keys. The archive ends with `BACKUP.json`: the forge, the time, the log's
+event count and last hash, and every file's SHA-256. A `backed_up` event records
+it, including whether the chain verified.
+
+`restore(archive, identity_file)` never writes over an existing state folder.
+It decrypts into a private folder beside it, accepting only regular files under
+`state/`, checks every file against the manifest and the log's chain against
+the recorded last hash, then moves the folder into place and records
+`restored`. Without `age` installed, both exit 3 (`age_missing`).
+
 ### Config
 
 `<state_dir>/config.yaml` has a core part and a domain part, validated together.
@@ -379,6 +401,7 @@ Unknown keys anywhere are rejected (exit 5), so a typo is never silently ignored
 | `notify` | Notification adapters and desk-only gates |
 | `workflows` | Stricter-only workflow changes for this project (see Workflows) |
 | `forge` | Publishing adapter settings |
+| `backup` | `recipients` (age or SSH public keys) and `dir` for `backup` |
 
 Codersforge adds `packs`, `checks`, `coverage_min_changed_lines`, `mcp`,
 `security` and `quality`.
@@ -442,7 +465,7 @@ decisions and unreleased work — not as hidden code.
 | Ledger: LEDGER.md and LESSONS.md, byte-for-byte staleness check | Done (FEAT-0011) |
 | Archive: rollup with recorded hash, frozen archived items, resumable | Done (FEAT-0012) |
 | Migrations: upgrade on read, `migrate` with backup and re-chained log | Done (FEAT-0014) |
-| Private state, backup and restore | Next |
+| Private state: own git repository, age-encrypted backup, verified restore | Done (FEAT-0015) |
 
 ---
 

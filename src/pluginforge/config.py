@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess  # nosec B404
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,6 +60,13 @@ CORE_SCHEMA: Mapping[str, Field] = {
             "repo": Field("str", default=None),
             "mode": Field("enum", default="push", choices=("push", "push+intake")),
             "sanitize": Field("str", default="none"),
+        },
+    ),
+    "backup": Field(
+        "section",
+        children={
+            "recipients": Field("list", default=[], item=Field("str")),
+            "dir": Field("str", default=None),
         },
     ),
 }
@@ -154,7 +163,33 @@ def init_project(root: Path, domain: Domain, project: str | None = None) -> Layo
     layout.config.write_text(text, encoding="utf-8")
     layout.events.touch(mode=0o600)
     ensure_gitignored(layout.root, domain)
+    init_state_repo(layout)
     return layout
+
+
+#: Kept out of the state folder's own git history: the lock and caches.
+STATE_GITIGNORE = ".lock\n.index.sqlite\n.*.tmp\n"
+
+
+def init_state_repo(layout: Layout) -> bool:
+    """Make the state folder a git repository of its own. False if git is not installed.
+
+    History, diffs and an encrypted private remote come from this repository; it
+    never shares history with the product repository, which ignores the folder.
+    """
+    git = shutil.which("git")
+    if git is None:
+        return False
+    (layout.state / ".gitignore").write_text(STATE_GITIGNORE, encoding="utf-8")
+    try:
+        subprocess.run(  # noqa: S603 - fixed arguments, git from PATH
+            [git, "init", "--quiet", str(layout.state)],
+            check=True,
+            capture_output=True,
+        )  # nosec B603
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    return True
 
 
 def ensure_gitignored(root: Path, domain: Domain) -> bool:

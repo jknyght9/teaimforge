@@ -175,6 +175,7 @@ def test_core_schema_keys_are_documented() -> None:
         "notify",
         "workflows",
         "forge",
+        "backup",
     }
 
 
