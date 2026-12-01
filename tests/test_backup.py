@@ -15,16 +15,16 @@ from typing import Any
 
 import pytest
 
-from pluginforge import config as config_module
-from pluginforge.archive import Archiver
-from pluginforge.backup import MANIFEST, Backups, check_recipient
-from pluginforge.config import init_project, parse_config
-from pluginforge.domain import Domain
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.events import EventStore
-from pluginforge.identity import Identity
-from pluginforge.items import Items, fold
-from pluginforge.paths import Layout
+from teaimforge import config as config_module
+from teaimforge.archive import Archiver
+from teaimforge.backup import MANIFEST, Backups, check_recipient
+from teaimforge.config import init_project, parse_config
+from teaimforge.domain import Domain
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.events import EventStore
+from teaimforge.identity import Identity
+from teaimforge.items import Items, fold
+from teaimforge.paths import Layout
 
 OP = Identity("operator", "console")
 ORCH = Identity("orchestrator", "s")

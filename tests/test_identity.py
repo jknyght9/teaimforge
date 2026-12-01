@@ -11,10 +11,10 @@ from typing import Any
 
 import pytest
 
-from pluginforge.domain import CORE_ROLES, Domain
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.events import EventStore
-from pluginforge.identity import (
+from teaimforge.domain import CORE_ROLES, Domain
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.events import EventStore
+from teaimforge.identity import (
     CONSOLE_SESSION,
     HookDecision,
     identity_hook,

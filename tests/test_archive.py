@@ -9,18 +9,18 @@ from typing import Any
 
 import pytest
 
-from pluginforge.archive import Archiver, archive_path
-from pluginforge.domain import Domain
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.findings import Findings
-from pluginforge.gates import Gates
-from pluginforge.identity import Identity
-from pluginforge.index import Index
-from pluginforge.items import Item, Items, parse_item_file
-from pluginforge.ledger import LEDGER_FILE, Ledger
-from pluginforge.lessons import Lessons
-from pluginforge.paths import Layout
-from pluginforge.views import describe_item
+from teaimforge.archive import Archiver, archive_path
+from teaimforge.domain import Domain
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.findings import Findings
+from teaimforge.gates import Gates
+from teaimforge.identity import Identity
+from teaimforge.index import Index
+from teaimforge.items import Item, Items, parse_item_file
+from teaimforge.ledger import LEDGER_FILE, Ledger
+from teaimforge.lessons import Lessons
+from teaimforge.paths import Layout
+from teaimforge.views import describe_item
 
 OP = Identity("operator", "console")
 ORCH = Identity("orchestrator", "s")
@@ -211,7 +211,7 @@ def test_an_altered_rollup_keeps_the_folder(
 def test_single_file_items(layout: Layout, domain: Domain) -> None:
     from dataclasses import replace  # noqa: PLC0415 - one test needs a variant domain
 
-    from pluginforge.domain import ItemType  # noqa: PLC0415
+    from teaimforge.domain import ItemType  # noqa: PLC0415
 
     flat = replace(
         domain,

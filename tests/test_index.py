@@ -10,12 +10,12 @@ from contextlib import closing
 
 import pytest
 
-from pluginforge.domain import Domain
-from pluginforge.errors import ForgeError
-from pluginforge.identity import Identity
-from pluginforge.index import Index, replay, require_type
-from pluginforge.items import Items, parse_item_file
-from pluginforge.paths import Layout
+from teaimforge.domain import Domain
+from teaimforge.errors import ForgeError
+from teaimforge.identity import Identity
+from teaimforge.index import Index, replay, require_type
+from teaimforge.items import Items, parse_item_file
+from teaimforge.paths import Layout
 
 OP = Identity("operator", "console")
 

@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "pluginforge"
+name = "teaimforge"
 dynamic = ["version"]
 description = "Internal core shared by the -forge Claude Code plugins (vendored, not published)"
 requires-python = ">=3.11"
@@ -23,10 +23,10 @@ dev = [
 ]
 
 [tool.hatch.version]
-path = "src/pluginforge/__init__.py"
+path = "src/teaimforge/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pluginforge"]
+packages = ["src/teaimforge"]
 
 [tool.ruff]
 line-length = 100
@@ -48,10 +48,10 @@ python_version = "3.11"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=pluginforge --cov-branch --cov-report=term-missing --cov-fail-under=90"
+addopts = "--cov=teaimforge --cov-branch --cov-report=term-missing --cov-fail-under=90"
 
 [tool.coverage.run]
-source = ["pluginforge"]
+source = ["teaimforge"]
 branch = true
 
 [tool.bandit]

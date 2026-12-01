@@ -8,12 +8,12 @@ from typing import Any
 
 import pytest
 
-from pluginforge.config import init_project
-from pluginforge.domain import Domain, GateKind, ItemType, MessageRule, Wall
-from pluginforge.events import EventStore
-from pluginforge.paths import Layout
-from pluginforge.schema import Field
-from pluginforge.workflow import (
+from teaimforge.config import init_project
+from teaimforge.domain import Domain, GateKind, ItemType, MessageRule, Wall
+from teaimforge.events import EventStore
+from teaimforge.paths import Layout
+from teaimforge.schema import Field
+from teaimforge.workflow import (
     BUILTIN_CHECKS,
     CheckContext,
     Outcome,

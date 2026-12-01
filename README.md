@@ -1,4 +1,4 @@
-# pluginforge (internal)
+# teaimforge (internal)
 
 The shared core of the -forge Claude Code plugins: the hash-chained event log,
 strict configuration, the CLI engine, pinned identity, lanes and walls, gates,

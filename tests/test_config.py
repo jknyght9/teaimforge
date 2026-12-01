@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from pluginforge.config import (
+from teaimforge.config import (
     CORE_SCHEMA,
     default_config_text,
     ensure_gitignored,
@@ -17,10 +17,10 @@ from pluginforge.config import (
     parse_config,
     schema_for,
 )
-from pluginforge.domain import Domain
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.paths import Layout, find_root
-from pluginforge.schema import Field
+from teaimforge.domain import Domain
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.paths import Layout, find_root
+from teaimforge.schema import Field
 
 
 def parse(text: str, domain: Domain) -> dict[str, Any]:

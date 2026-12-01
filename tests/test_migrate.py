@@ -16,15 +16,15 @@ from typing import Any
 import pytest
 import yaml
 
-from pluginforge.config import load_config
-from pluginforge.domain import Domain, Migration
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.events import GENESIS_PREV, EventStore, line_hash, serialize
-from pluginforge.identity import Identity
-from pluginforge.items import Items, fold, parse_item_file, split_front_matter
-from pluginforge.migrate import Migrator
-from pluginforge.paths import Layout
-from pluginforge.upgrade import upgrade
+from teaimforge.config import load_config
+from teaimforge.domain import Domain, Migration
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.events import GENESIS_PREV, EventStore, line_hash, serialize
+from teaimforge.identity import Identity
+from teaimforge.items import Items, fold, parse_item_file, split_front_matter
+from teaimforge.migrate import Migrator
+from teaimforge.paths import Layout
+from teaimforge.upgrade import upgrade
 
 OP = Identity("operator", "console")
 ORCH = Identity("orchestrator", "s")
@@ -211,7 +211,7 @@ def test_only_old_parts_are_touched(layout: Layout, domain: Domain, v0_domain: D
 
 
 def test_archived_rollups_and_missing_files_are_left_alone(layout: Layout, domain: Domain) -> None:
-    from pluginforge.archive import Archiver  # noqa: PLC0415
+    from teaimforge.archive import Archiver  # noqa: PLC0415
 
     items = Items(layout, domain, ORCH)
     gone = items.create("widget", "Gone", {})

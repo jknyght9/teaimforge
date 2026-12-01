@@ -9,13 +9,13 @@ from typing import Any
 
 import pytest
 
-from pluginforge.domain import Domain, Wall
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.findings import Findings
-from pluginforge.identity import Identity, run_hook
-from pluginforge.items import Item, Items
-from pluginforge.paths import Layout
-from pluginforge.walls import READ, WRITE, item_denial, lane_guard_hook, path_denial
+from teaimforge.domain import Domain, Wall
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.findings import Findings
+from teaimforge.identity import Identity, run_hook
+from teaimforge.items import Item, Items
+from teaimforge.paths import Layout
+from teaimforge.walls import READ, WRITE, item_denial, lane_guard_hook, path_denial
 
 OP = Identity("operator", "console")
 DEV = Identity("developer", "s1")

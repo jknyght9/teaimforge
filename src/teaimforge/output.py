@@ -15,7 +15,7 @@ from .errors import ForgeError
 class Output:
     """Where and how a command reports its result."""
 
-    prog: str = "pluginforge"
+    prog: str = "teaimforge"
     json_mode: bool = False
     quiet: bool = False
     stdout: TextIO = field(default_factory=lambda: sys.stdout)

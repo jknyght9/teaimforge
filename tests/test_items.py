@@ -12,11 +12,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pluginforge.domain import Domain, ItemType
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.events import EventStore
-from pluginforge.identity import Identity
-from pluginforge.items import (
+from teaimforge.domain import Domain, ItemType
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.events import EventStore
+from teaimforge.identity import Identity
+from teaimforge.items import (
     Items,
     check_title,
     fold,
@@ -26,8 +26,8 @@ from pluginforge.items import (
     parse_item_file,
     render_front_matter,
 )
-from pluginforge.paths import Layout
-from pluginforge.schema import Field
+from teaimforge.paths import Layout
+from teaimforge.schema import Field
 
 DEV = Identity("developer", "s1")
 
@@ -184,9 +184,9 @@ def test_concurrent_creates_never_share_an_id(layout: Layout, domain: Domain) ->
         from pathlib import Path
         sys.path.insert(0, sys.argv[2])
         from conftest import TEST_DOMAIN
-        from pluginforge.identity import Identity
-        from pluginforge.items import Items
-        from pluginforge.paths import Layout
+        from teaimforge.identity import Identity
+        from teaimforge.items import Items
+        from teaimforge.paths import Layout
         layout = Layout.at(Path(sys.argv[1]), TEST_DOMAIN)
         items = Items(layout, TEST_DOMAIN, Identity("verifier", "w"))
         items.store.lock_timeout = 60

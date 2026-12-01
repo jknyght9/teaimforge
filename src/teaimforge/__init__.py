@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Pluginforge: the shared core of the -forge Claude Code plugins.
+"""teaimforge: the shared core and template for AI team plugins.
 
 This package is vendored into each domain plugin as ``<package>._core``.
 It uses relative imports only, so the copy works unchanged.
 """
 
-__version__ = "0.14.0"
+__version__ = "0.15.0"

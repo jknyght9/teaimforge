@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import pytest
 
-from pluginforge.domain import Domain
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.output import Output
-from pluginforge.schema import Field, parse_duration, validate
-from pluginforge.ulid import is_ulid, new_ulid
+from teaimforge.domain import Domain
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.output import Output
+from teaimforge.schema import Field, parse_duration, validate
+from teaimforge.ulid import is_ulid, new_ulid
 
 
 def test_domain_env_names(domain: Domain) -> None:

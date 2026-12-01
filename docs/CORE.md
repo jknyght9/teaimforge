@@ -1,4 +1,6 @@
-# Pluginforge — Core Design
+# teaimforge — Core Design
+
+(Formerly Pluginforge.)
 
 | | |
 |---|---|
@@ -7,8 +9,10 @@
 | Maintainer | Jacob Stauffer |
 | First domain | Codersforge (software development) |
 
-Pluginforge is the internal core shared by every "-forge" Claude Code plugin.
-It runs a gated, multi-role team over an event-sourced record. A **domain
+teaimforge is the internal core and template for AI team plugins. Each plugin
+is a team that does one kind of work: it records what everyone does, keeps
+everyone in their lane, and runs autonomously between the operator's decisions,
+over an event-sourced record. A **domain
 plugin** (Codersforge for software, a curriculum plugin for course development,
 and so on) supplies everything specific to its field: item types, roles,
 workflows, gates, checks, auditor standard and publishing targets.
@@ -19,7 +23,7 @@ The short version: **the core runs workflows; a domain defines them.**
 
 ## 1. What the core keeps, and what a domain supplies
 
-| Area | Core (Pluginforge) | Domain plugin |
+| Area | Core (teaimforge) | Domain plugin |
 |---|---|---|
 | Principles | All of §2 | — |
 | State | Hash-chained event log, the CLI engine, config loading, index, ledger, archive, private state, backups, migrations | Item types and ID prefixes; its own event types beyond the core set |
@@ -112,7 +116,7 @@ pinned, never claimed:
 | `<PREFIX>_ROLE` | The only identity the CLI reads. Commands that write events refuse without it (exit 2, `missing_identity`). |
 | `<PREFIX>_SESSION` | The session ID; `console` when a role is set by hand in a terminal. |
 
-The `identity` PreToolUse hook (`pluginforge.identity.identity_hook`) joins the
+The `identity` PreToolUse hook (`teaimforge.identity.identity_hook`) joins the
 two. For a Bash call that is only a CLI call, it re-runs the command under
 `env -u <PREFIX>_ROLE -u <PREFIX>_SESSION <PREFIX>_ROLE=<pinned> <PREFIX>_SESSION=<id>`,
 rebuilt from the parsed words, and allows it. It denies a CLI call inside a
@@ -138,7 +142,7 @@ The primary file starts with front-matter: the core keys `schema`, `id`,
 the file is stable to diff. Unknown keys are errors. Everything in the
 front-matter can be rebuilt from the log; the body belongs to the roles.
 
-`pluginforge.items.Items` creates, renames and assigns as one identity. Each
+`teaimforge.items.Items` creates, renames and assigns as one identity. Each
 call reads the log, appends its event and then writes the file, all under the
 lock. `created` carries `kind`, `path` and the domain fields; `renamed`
 carries `from` and `to`; `assigned` carries `role` and `task?`. Only the
@@ -204,7 +208,7 @@ workflows:
       - {state: PEER_REVIEW, between: [DOCS, PRESENT], requires: ["gate:PEER"]}
 ```
 
-`pluginforge.workflow.to_markdown` renders the workflows as Mermaid diagrams
+`teaimforge.workflow.to_markdown` renders the workflows as Mermaid diagrams
 and condition tables, so a domain's docs are generated, not hand-kept.
 
 ### Gates
@@ -216,7 +220,7 @@ kinds (`GateKind`): the name and its own rulings; whether it is a project gate
 be given with `revise`; and which rulings need a note, a `review_by` date
 (after today) or a `party` (who a risk is shared with or transferred to).
 
-| Rule | Enforced by `pluginforge.gates.Gates` |
+| Rule | Enforced by `teaimforge.gates.Gates` |
 |---|---|
 | Who rules | Only the `operator` identity (exit 2, `operator_only`) |
 | How often | Once; deciding again means opening a new gate (`n + 1`) |
@@ -239,7 +243,7 @@ A **finding** is a problem a reviewing role raises against an open item. The
 domain names who may raise them (`finding_sources`; the operator always may)
 and the severity scale (`severities`). Finding IDs are `<ITEM-ID>:F<n>`.
 
-| Rule | Enforced by `pluginforge.findings.Findings` |
+| Rule | Enforced by `teaimforge.findings.Findings` |
 |---|---|
 | Raising | Only `finding_sources` or the operator; only on an open item; `--at` is a relative `path:line` |
 | Resolving | Once, as `fixed`, `accepted` or `invalid`, by the role that raised it or the operator; `verified_by` records who |
@@ -249,13 +253,13 @@ A **lesson** is what the team learned, recorded by any role as `LESSON-<NNNN>`
 with tags (lower-case words joined by hyphens, at most 10) and optionally the
 item it came from. Tags are how context loading finds lessons later.
 
-`pluginforge.views.describe_item` assembles everything the log says about an
+`teaimforge.views.describe_item` assembles everything the log says about an
 item (gates, findings, lessons and state history) for a `show` command.
 
 ### Messages
 
 Roles never address each other directly. The orchestrator relays each message
-and records it with `pluginforge.messages.Messages.send`, naming the team role
+and records it with `teaimforge.messages.Messages.send`, naming the team role
 it came from and the role it goes to. The domain's `message_rules`
 (`MessageRule(sources, targets, kinds)`, `*` for any team role) say which pairs
 may talk, in which kinds; `config.yaml` `messaging.pairs_remove` (`from>to`)
@@ -288,7 +292,7 @@ Wall("verifier", ("verifier",), read=("{state}/active/{item}/notes/**",), while_
 Every refusal writes a `wall_violation` event (`wall`, `action`, `attempted`,
 `denied: true`, and `agent_type` for an agent with no role) and exits 2 with
 reason `wall`. Item writes are checked inside `Items` and `Findings`; file
-access is checked by `pluginforge.walls.lane_guard_hook`, a PreToolUse hook for
+access is checked by `teaimforge.walls.lane_guard_hook`, a PreToolUse hook for
 Read, Write, Edit, MultiEdit, NotebookEdit, Glob, Grep and the paths a Bash
 command names.
 
@@ -300,7 +304,7 @@ tools narrow; the hook is the backstop, and it logs every attempt.
 
 `<state_dir>/.index.sqlite` is a query cache generated from the log, and safe to
 delete. It records the log's size and the hash of its last line; when either
-differs, `pluginforge.index.Index` rebuilds it from a full replay before
+differs, `teaimforge.index.Index` rebuilds it from a full replay before
 answering, writing a new file and renaming it into place. Queries return items
 in ID order and always equal a direct replay of the log (`index.replay`).
 
@@ -310,7 +314,7 @@ missing primary file is recreated from the log with its type's starting body.
 
 ### Ledger
 
-`pluginforge.ledger.Ledger` generates two readable views from the log:
+`teaimforge.ledger.Ledger` generates two readable views from the log:
 `LEDGER.md` (what needs the operator, then items in progress, planned, parked,
 done and abandoned) and `lessons/LESSONS.md` (every lesson, and lessons by
 tag). Nothing in them depends on the clock, so the same log always produces the
@@ -319,7 +323,7 @@ hand edits. Archived items are counted, not listed, so the ledger stays short.
 
 ### Archive
 
-`pluginforge.archive.Archiver` rolls a closed item up into `archive/<ID>.md`
+`teaimforge.archive.Archiver` rolls a closed item up into `archive/<ID>.md`
 and removes its folder. An item is archivable from any state that has a
 `via: archive` transition in its workflow (usually `DONE` and `ABANDONED`).
 Only the core roles and the domain's `archivers` may archive, and walls on the
@@ -337,7 +341,7 @@ rollup instead of rewriting it.
 
 ### Migrations
 
-Schema versions live in `pluginforge.versions`: events (`v`), item
+Schema versions live in `teaimforge.versions`: events (`v`), item
 front-matter (`schema`) and `config.yaml` (`schema`), all 1 today. A reader of
 version N accepts every record of version N or lower: each reader calls
 `upgrade()` before validating, which applies the domain's `migrations` one step
@@ -354,7 +358,7 @@ A `Migration` upgrades one record of a kind from `from_version` to
 at the current version, or the domain refuses to build. A migration cannot
 change an event's `id`, `ts` or `prev`.
 
-`pluginforge.migrate.Migrator` makes the upgrade permanent. `plan()` is
+`teaimforge.migrate.Migrator` makes the upgrade permanent. `plan()` is
 read-only and names what is old. `run()` is operator-only and, under the store
 lock: copies every file it will change into `migrations/<UTC time>/`; rewrites
 the log with the same IDs and timestamps and a fresh hash chain; rewrites old
@@ -370,7 +374,7 @@ installed), with a `.gitignore` for the lock, the index cache and interrupted
 writes. The product repository ignores the folder, so the two never share
 history.
 
-`pluginforge.backup.Backups` is operator-only. `create(to, recipients, project)`
+`teaimforge.backup.Backups` is operator-only. `create(to, recipients, project)`
 streams a gzipped tar of the state folder, git history included, straight into
 `age`, so no unencrypted copy touches the disk, and writes
 `<to>/<project>-<UTC time>.tar.gz.age` (mode 0600). It refuses a folder inside
@@ -419,11 +423,11 @@ domain.
 
 ## 4. How a domain gets the core: vendoring
 
-Pluginforge is internal: it is not published as a package of its own. Each
+teaimforge is internal: it is not published as a package of its own. Each
 domain plugin carries a **vendored copy** of the core inside its own package:
 
 ```
-codersforge/src/codersforge/_core/      ← copied from pluginforge/src/pluginforge/
+codersforge/src/codersforge/_core/      ← copied from teaimforge/src/teaimforge/
 codersforge/src/codersforge/_core/CORE_VERSION   ← core version, source commit, file hashes
 codersforge/tests/core/                  ← the core's tests, imports rewritten
 ```
@@ -433,13 +437,13 @@ codersforge/tests/core/                  ← the core's tests, imports rewritten
 - The core uses only relative imports internally, so the copy works unchanged.
 - The domain's CI runs the core's tests against the vendored copy, so a domain
   cannot ship a core it has not tested.
-- A domain never edits `_core/`. Changes go to Pluginforge first, then are
+- A domain never edits `_core/`. Changes go to teaimforge first, then are
   re-vendored. A test in the domain checks `_core/` against `CORE_VERSION`
   hashes.
 
 **What "internal" means here.** A public domain plugin is published under its
 own license, and its vendored core is visible in it like the rest of its code.
-Pluginforge stays internal as a product and a repository — its roadmap,
+teaimforge stays internal as a product and a repository — its roadmap,
 decisions and unreleased work — not as hidden code.
 
 ---

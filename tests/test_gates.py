@@ -9,13 +9,13 @@ from typing import Any
 
 import pytest
 
-from pluginforge.config import parse_config
-from pluginforge.domain import Domain, GateKind
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.gates import Gates, desk_only_entries, fold_gates, is_desk_only, parse_gate_id
-from pluginforge.identity import Identity
-from pluginforge.items import Items
-from pluginforge.paths import Layout
+from teaimforge.config import parse_config
+from teaimforge.domain import Domain, GateKind
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.gates import Gates, desk_only_entries, fold_gates, is_desk_only, parse_gate_id
+from teaimforge.identity import Identity
+from teaimforge.items import Items
+from teaimforge.paths import Layout
 
 OP = Identity("operator", "console")
 ORCH = Identity("orchestrator", "s1")

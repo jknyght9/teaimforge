@@ -9,12 +9,12 @@ from typing import Any
 
 import pytest
 
-from pluginforge.config import parse_config
-from pluginforge.domain import Domain, MessageRule
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.identity import Identity
-from pluginforge.messages import Messages, fold_messages, pair_allowed, parse_msg_id
-from pluginforge.paths import Layout
+from teaimforge.config import parse_config
+from teaimforge.domain import Domain, MessageRule
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.identity import Identity
+from teaimforge.messages import Messages, fold_messages, pair_allowed, parse_msg_id
+from teaimforge.paths import Layout
 
 ORCH = Identity("orchestrator", "s0")
 DEV = Identity("developer", "s1")

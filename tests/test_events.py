@@ -15,10 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from pluginforge import events as events_mod
-from pluginforge.domain import Domain
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.events import (
+from teaimforge import events as events_mod
+from teaimforge.domain import Domain
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.events import (
     GENESIS_PREV,
     MAX_LINE_BYTES,
     EventStore,
@@ -27,7 +27,7 @@ from pluginforge.events import (
     serialize,
     utc_timestamp,
 )
-from pluginforge.paths import Layout
+from teaimforge.paths import Layout
 
 
 def raw_lines(store: EventStore) -> list[bytes]:

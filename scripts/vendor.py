@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Copy the Pluginforge core and its tests into a domain plugin (CORE.md §4).
+"""Copy the teaimforge core and its tests into a domain plugin (CORE.md §4).
 
     python scripts/vendor.py ../codersforge codersforge
 
@@ -23,14 +23,14 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-CORE = HERE / "src" / "pluginforge"
+CORE = HERE / "src" / "teaimforge"
 TESTS = HERE / "tests"
 
 
 def core_version() -> str:
     match = re.search(r'__version__ = "([^"]+)"', (CORE / "__init__.py").read_text())
     if not match:
-        raise SystemExit("cannot read pluginforge version")
+        raise SystemExit("cannot read teaimforge version")
     return match.group(1)
 
 
@@ -74,17 +74,15 @@ def copy_tests(dest: Path, package: str) -> None:
     (dest / "__init__.py").write_text("")
     for source in sorted(TESTS.glob("*.py")):
         text = source.read_text()
-        text = re.sub(r"\bfrom pluginforge\b", f"from {package}._core", text)
-        text = re.sub(r"\bimport pluginforge\b", f"import {package}._core", text)
-        # Dotted module paths in strings, e.g. monkeypatch.setattr("pluginforge.items.os…").
-        text = re.sub(r"\bpluginforge\.(?=[a-z_])", f"{package}._core.", text)
-        left = re.search(r"\bpluginforge\b[.\s]", text)
+        text = re.sub(r"\bfrom teaimforge\b", f"from {package}._core", text)
+        text = re.sub(r"\bimport teaimforge\b", f"import {package}._core", text)
+        # Dotted module paths in strings, e.g. monkeypatch.setattr("teaimforge.items.os…").
+        text = re.sub(r"\bteaimforge\.(?=[a-z_])", f"{package}._core.", text)
+        left = re.search(r"\bteaimforge\b[.\s]", text)
         if left:
             line = text[: left.start()].count("\n") + 1
-            raise SystemExit(f"{source.name}:{line}: a pluginforge reference survived vendoring")
-        header = (
-            "# Vendored from pluginforge. Do not edit here; change pluginforge and re-vendor.\n"
-        )
+            raise SystemExit(f"{source.name}:{line}: a teaimforge reference survived vendoring")
+        header = "# Vendored from teaimforge. Do not edit here; change teaimforge and re-vendor.\n"
         (dest / source.name).write_text(header + text)
 
 
@@ -101,13 +99,13 @@ def main(argv: list[str] | None = None) -> int:
     hashes = copy_core(package_dir / "_core")
     copy_tests(args.repo / "tests" / "core", args.package)
     manifest = {
-        "core": "pluginforge",
+        "core": "teaimforge",
         "version": core_version(),
         "source_commit": source_commit(),
         "files": hashes,
     }
     (package_dir / "_core" / "CORE_VERSION").write_text(json.dumps(manifest, indent=2) + "\n")
-    print(f"vendored pluginforge {manifest['version']} into {package_dir / '_core'}")
+    print(f"vendored teaimforge {manifest['version']} into {package_dir / '_core'}")
     return 0
 
 

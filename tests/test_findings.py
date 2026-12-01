@@ -7,14 +7,14 @@ from typing import Any
 
 import pytest
 
-from pluginforge.domain import Domain
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.findings import Findings, fold_findings, parse_finding_id
-from pluginforge.identity import Identity
-from pluginforge.items import Item, Items
-from pluginforge.lessons import Lessons, check_tags
-from pluginforge.paths import Layout
-from pluginforge.views import describe_item
+from teaimforge.domain import Domain
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.findings import Findings, fold_findings, parse_finding_id
+from teaimforge.identity import Identity
+from teaimforge.items import Item, Items
+from teaimforge.lessons import Lessons, check_tags
+from teaimforge.paths import Layout
+from teaimforge.views import describe_item
 
 OP = Identity("operator", "console")
 VER = Identity("verifier", "s1")

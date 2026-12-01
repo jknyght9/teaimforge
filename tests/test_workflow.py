@@ -10,14 +10,14 @@ from typing import Any
 
 import pytest
 
-from pluginforge.config import parse_config
-from pluginforge.domain import Domain, ItemType
-from pluginforge.errors import ExitCode, ForgeError
-from pluginforge.events import EventStore
-from pluginforge.identity import Identity
-from pluginforge.items import Item, Items, parse_item_file
-from pluginforge.paths import Layout
-from pluginforge.workflow import (
+from teaimforge.config import parse_config
+from teaimforge.domain import Domain, ItemType
+from teaimforge.errors import ExitCode, ForgeError
+from teaimforge.events import EventStore
+from teaimforge.identity import Identity
+from teaimforge.items import Item, Items, parse_item_file
+from teaimforge.paths import Layout
+from teaimforge.workflow import (
     ABANDONED,
     BUILTIN_CHECKS,
     PARKED,

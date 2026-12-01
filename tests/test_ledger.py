@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import pytest
 
-from pluginforge.domain import Domain
-from pluginforge.gates import Gates
-from pluginforge.identity import Identity
-from pluginforge.items import Items
-from pluginforge.ledger import LEDGER_FILE, LESSONS_FILE, Ledger
-from pluginforge.lessons import Lessons
-from pluginforge.paths import Layout
+from teaimforge.domain import Domain
+from teaimforge.gates import Gates
+from teaimforge.identity import Identity
+from teaimforge.items import Items
+from teaimforge.ledger import LEDGER_FILE, LESSONS_FILE, Ledger
+from teaimforge.lessons import Lessons
+from teaimforge.paths import Layout
 
 OP = Identity("operator", "console")
 ORCH = Identity("orchestrator", "s")
