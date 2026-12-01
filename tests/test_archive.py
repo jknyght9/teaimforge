@@ -16,9 +16,9 @@ from teaimforge.findings import Findings
 from teaimforge.gates import Gates
 from teaimforge.identity import Identity
 from teaimforge.index import Index
+from teaimforge.insights import Insights
 from teaimforge.items import Item, Items, parse_item_file
 from teaimforge.ledger import LEDGER_FILE, Ledger
-from teaimforge.lessons import Lessons
 from teaimforge.paths import Layout
 from teaimforge.views import describe_item
 
@@ -43,7 +43,7 @@ def archiver(layout: Layout, domain: Domain) -> Archiver:
 
 
 def finished(items: Items, layout: Layout, domain: Domain, title: str = "Login form") -> Item:
-    """A widget taken all the way to DONE, with a finding and a lesson on the way."""
+    """A widget taken all the way to DONE, with a finding and an insight on the way."""
     item = items.create("widget", title, {})
     items.move(item.id, "BUILD")
     items.store.append("widget_made", actor="developer", session="s", item=item.id, title=title)
@@ -53,7 +53,7 @@ def finished(items: Items, layout: Layout, domain: Domain, title: str = "Login f
     items.move(item.id, "REVIEW")
     gate = Gates(layout, domain, ORCH).open("G2", item.id, "Ready to ship")
     Gates(layout, domain, OP).rule(gate.id, "accept", channel="console")
-    Lessons(layout, domain, ORCH).add("Check labels early", from_item=item.id)
+    Insights(layout, domain, ORCH).add("Check labels early", from_item=item.id)
     moved, _ = items.move(item.id, "DONE")
     return moved
 

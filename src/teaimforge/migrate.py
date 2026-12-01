@@ -20,6 +20,7 @@ upgraded each time they are read.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -40,7 +41,7 @@ from .identity import Identity
 from .items import Items, _write_atomic, parse_item_file, render_front_matter, split_front_matter
 from .paths import Layout
 from .upgrade import upgrade, version_of
-from .versions import VERSIONED
+from .versions import RETIRED_FILES, VERSIONED
 
 MIGRATIONS_DIR = "migrations"
 
@@ -53,16 +54,18 @@ class Plan:
     oldest: Mapping[str, int] = field(default_factory=dict)  # kind → oldest version found
     items: tuple[tuple[str, str], ...] = ()  # (item ID, path relative to the state folder)
     config: bool = False
+    retired: tuple[str, ...] = ()  # generated files a core change retired, still present
 
     @property
     def empty(self) -> bool:
-        return not (self.events or self.items or self.config)
+        return not (self.events or self.items or self.config or self.retired)
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "events": self.events,
             "items": [i for i, _ in self.items],
             "config": self.config,
+            "retired": list(self.retired),
             "oldest": dict(self.oldest),
             "current": {kind: version for kind, (_, version) in VERSIONED.items()},
         }
@@ -130,7 +133,8 @@ class Migrator:
                     ExitCode.DATA, "config_parse", f"{self.layout.config}: {exc}"
                 ) from exc
             config = note("config", raw)
-        return Plan(events, oldest, tuple(items), config)
+        retired = tuple(f for f in RETIRED_FILES if (self.layout.state / f).is_file())
+        return Plan(events, oldest, tuple(items), config, retired)
 
     # ----------------------------------------------------------------- run
 
@@ -159,6 +163,10 @@ class Migrator:
                 _write_atomic(path, render_front_matter(values, self.domain) + body)
             if plan.config:
                 self._rewrite_config(backup)
+            for rel in plan.retired:
+                (self.layout.state / rel).unlink()
+                with contextlib.suppress(OSError):  # the folder may hold other files
+                    (self.layout.state / rel).parent.rmdir()
             tx.append(
                 "migrated",
                 actor=who.role,
@@ -174,6 +182,7 @@ class Migrator:
         files = [self.layout.events.name] if plan.events else []
         files += [rel for _, rel in plan.items]
         files += [self.layout.config.name] if plan.config else []
+        files += list(plan.retired)
         for rel in files:
             dest = target / rel
             dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

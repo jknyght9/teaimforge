@@ -105,7 +105,7 @@ def path_denial(  # noqa: PLR0913 - who, what, where, and the log for item state
     events: Iterable[Mapping[str, Any]] = (),
 ) -> Denial | None:
     """The wall that stops ``role`` doing ``action`` on ``path``, if any."""
-    walls = [w for w in domain.walls if w.restricts(role)]
+    walls = [w for w in domain.all_walls if w.restricts(role)]
     if not walls:
         return None
     rel = _relative(layout, path)
@@ -134,7 +134,7 @@ def path_denial(  # noqa: PLR0913 - who, what, where, and the log for item state
 
 def item_denial(domain: Domain, role: str | None, item_type: str, target: str) -> Denial | None:
     """The wall that stops ``role`` writing an item of ``item_type``, if any."""
-    for wall in domain.walls:
+    for wall in domain.all_walls:
         if item_type in wall.item_types and wall.restricts(role):
             return Denial(wall, WRITE, target)
     return None

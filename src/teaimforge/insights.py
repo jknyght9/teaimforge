@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Lessons: what the team learned, tagged so later work can load it.
+"""Insights: what the team learned, tagged so later work can load it.
 
-Any role can record a lesson. Lesson IDs are ``LESSON-<NNNN>``, allocated one
-past the highest ever recorded and never reused. A lesson may name the item it
+Any role can record an insight. Insight IDs are ``INSIGHT-<NNNN>``, allocated one
+past the highest ever recorded and never reused. An insight may name the item it
 came from; its tags are how context loading finds it later.
 """
 
@@ -20,17 +20,17 @@ from .identity import Identity
 from .items import fold, format_id, parse_id
 from .paths import Layout
 
-PREFIX = "LESSON"
+PREFIX = "INSIGHT"
 MAX_SUMMARY = 500
 MAX_TAGS = 10
 
 _TAG = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-_LESSON_ID = re.compile(r"^LESSON-(\d{4,})$")
+_INSIGHT_ID = re.compile(r"^INSIGHT-(\d{4,})$")
 
 
 @dataclass(frozen=True)
-class Lesson:
-    """A lesson as the log describes it."""
+class Insight:
+    """An insight as the log describes it."""
 
     id: str
     summary: str
@@ -53,25 +53,25 @@ class Lesson:
         }
 
 
-def fold_lessons(events: Iterable[Mapping[str, Any]]) -> dict[str, Lesson]:
-    """Every lesson, from the log."""
-    lessons: dict[str, Lesson] = {}
+def fold_insights(events: Iterable[Mapping[str, Any]]) -> dict[str, Insight]:
+    """Every insight, from the log."""
+    insights: dict[str, Insight] = {}
     for event in events:
         data = event.get("data", {})
-        if event["type"] == "lesson" and isinstance(data.get("lesson_id"), str):
-            lessons[data["lesson_id"]] = Lesson(
-                id=data["lesson_id"],
+        if event["type"] == "insight" and isinstance(data.get("insight_id"), str):
+            insights[data["insight_id"]] = Insight(
+                id=data["insight_id"],
                 summary=data.get("summary", ""),
                 tags=tuple(data.get("tags", [])),
                 actor=event["actor"],
                 recorded=event["ts"],
                 from_item=data.get("from_item"),
             )
-    return lessons
+    return insights
 
 
-def _next_id(lessons: Iterable[str]) -> str:
-    numbers = [int(m.group(1)) for i in lessons if (m := _LESSON_ID.match(i))]
+def _next_id(insights: Iterable[str]) -> str:
+    numbers = [int(m.group(1)) for i in insights if (m := _INSIGHT_ID.match(i))]
     return format_id(PREFIX, max(numbers, default=0) + 1)
 
 
@@ -90,8 +90,8 @@ def check_tags(tags: Sequence[str]) -> tuple[str, ...]:
 
 
 @dataclass
-class Lessons:
-    """Record lessons as one pinned identity."""
+class Insights:
+    """Record insights as one pinned identity."""
 
     layout: Layout
     domain: Domain
@@ -101,15 +101,15 @@ class Lessons:
     def __post_init__(self) -> None:
         self.store = EventStore(self.layout, self.domain)
 
-    def all(self) -> dict[str, Lesson]:
-        return fold_lessons(self.store.events())
+    def all(self) -> dict[str, Insight]:
+        return fold_insights(self.store.events())
 
     def add(
         self, summary: str, *, from_item: str | None = None, tags: Sequence[str] = ()
-    ) -> Lesson:
-        """Write ``lesson``."""
+    ) -> Insight:
+        """Write ``insight``."""
         if self.identity is None:
-            raise ForgeError(ExitCode.INTERNAL, "no_identity", "lesson writes need an identity")
+            raise ForgeError(ExitCode.INTERNAL, "no_identity", "insight writes need an identity")
         who = self.identity
         text = summary.strip()
         if not text or len(text) > MAX_SUMMARY:
@@ -127,16 +127,16 @@ class Lessons:
                 if item is None:
                     raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {from_item}")
                 title = item.title
-            lesson_id = _next_id(fold_lessons(events))
-            data: dict[str, Any] = {"lesson_id": lesson_id, "tags": list(clean), "summary": text}
+            insight_id = _next_id(fold_insights(events))
+            data: dict[str, Any] = {"insight_id": insight_id, "tags": list(clean), "summary": text}
             if from_item is not None:
                 data["from_item"] = from_item
             event = tx.append(
-                "lesson",
+                "insight",
                 actor=who.role,
                 session=who.session,
                 data=data,
                 item=from_item,
                 title=title,
             )
-        return Lesson(lesson_id, text, clean, who.role, event["ts"], from_item)
+        return Insight(insight_id, text, clean, who.role, event["ts"], from_item)

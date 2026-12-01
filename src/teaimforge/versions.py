@@ -8,7 +8,7 @@ are upgraded on read by the domain's migrations (``migrate.py``), and
 
 from __future__ import annotations
 
-EVENT_SCHEMA_VERSION = 1
+EVENT_SCHEMA_VERSION = 2  # 2: lessons became insights
 FRONT_MATTER_SCHEMA_VERSION = 1
 CONFIG_SCHEMA_VERSION = 1
 
@@ -18,3 +18,11 @@ VERSIONED: dict[str, tuple[str, int]] = {
     "front_matter": ("schema", FRONT_MATTER_SCHEMA_VERSION),
     "config": ("schema", CONFIG_SCHEMA_VERSION),
 }
+
+#: Generated files a core change retired; ``migrate`` backs them up and removes them.
+RETIRED_FILES = ("lessons/LESSONS.md",)
+
+#: Names the core owns: a team may not use them for item types, prefixes or walls.
+RESERVED_PREFIXES = frozenset({"INSIGHT", "LESSON", "PERSON", "MSG"})
+RESERVED_TYPES = frozenset({"insight", "lesson", "person", "message"})
+TEAM_WALL = "team"

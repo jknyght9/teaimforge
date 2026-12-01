@@ -53,7 +53,7 @@ def test_bad_role_declarations(roles: tuple[str, ...]) -> None:
 
 def test_store_refuses_an_actor_that_is_not_a_role(store: EventStore) -> None:
     with pytest.raises(ForgeError) as err:
-        store.append("lesson", actor="intruder", session="s")
+        store.append("insight", actor="intruder", session="s")
     assert err.value.code == ExitCode.DATA
     assert "unknown actor" in err.value.detail
 

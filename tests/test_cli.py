@@ -103,7 +103,7 @@ def test_every_core_command_is_registered(app: App) -> None:
         "finding resolve",
         "msg send",
         "msg state",
-        "lesson add",
+        "insight add",
         "hook identity",
         "hook lane-guard",
     ]
@@ -275,7 +275,7 @@ def test_an_item_through_its_life(
     assert shown[2] == "History:"
 
 
-def test_gates_findings_lessons_and_show(
+def test_gates_findings_insights_and_show(
     project: Path, app: App, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     as_role(monkeypatch, "orchestrator")
@@ -305,19 +305,19 @@ def test_gates_findings_lessons_and_show(
     assert text(app, capsys, "finding", "resolve", "WID-0001:F1", "--how", "fixed")[1].startswith(
         "Resolved WID-0001:F1 — Typo — fixed"
     )
-    assert text(app, capsys, "lesson", "add", "Check spelling", "--from", "WID-0001")[1] == (
-        "Recorded LESSON-0001 — Check spelling\n"
+    assert text(app, capsys, "insight", "add", "Check spelling", "--from", "WID-0001")[1] == (
+        "Recorded INSIGHT-0001 — Check spelling\n"
     )
-    run(app, capsys, "lesson", "add", "Plain")
+    run(app, capsys, "insight", "add", "Plain")
     as_role(monkeypatch, "orchestrator")
-    run(app, capsys, "lesson", "add", "Tagged", "--tag", "ui")
-    assert text(app, capsys, "show", "LESSON-0001")[1] == (
-        "LESSON-0001 — Check spelling — from WID-0001\n"
+    run(app, capsys, "insight", "add", "Tagged", "--tag", "ui")
+    assert text(app, capsys, "show", "INSIGHT-0001")[1] == (
+        "INSIGHT-0001 — Check spelling — from WID-0001\n"
     )
-    assert text(app, capsys, "show", "LESSON-0003")[1] == "LESSON-0003 — Tagged [ui]\n"
-    assert run(app, capsys, "show", "LESSON-0009")[1]["error"]["reason"] == "lesson_not_found"
+    assert text(app, capsys, "show", "INSIGHT-0003")[1] == "INSIGHT-0003 — Tagged [ui]\n"
+    assert run(app, capsys, "show", "INSIGHT-0009")[1]["error"]["reason"] == "insight_not_found"
     sections = [line for line in text(app, capsys, "show", "WID-0001")[1].splitlines()]
-    assert {"Gates:", "Findings:", "Lessons:"} <= set(sections)
+    assert {"Gates:", "Findings:", "Insights:"} <= set(sections)
 
 
 def test_messages(

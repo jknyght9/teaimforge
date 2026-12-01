@@ -4,7 +4,7 @@
 An item is archivable when its workflow has a transition into the archived
 state made ``via: archive`` from the state it is in (usually ``DONE`` and
 ``ABANDONED``). The rollup, ``archive/<ID>.md``, holds the item's front-matter,
-its record from the log (history, gates, findings, lessons) and every file from
+its record from the log (history, gates, findings, insights) and every file from
 its folder, each in its own fenced block.
 
 The rollup cannot be rebuilt from the log, so the order differs from other
@@ -303,7 +303,7 @@ class Archiver:
                     for f in view.findings
                 ],
             ),
-            ("Lessons", [f"- {x.label()}" for x in view.lessons]),
+            ("Insights", [f"- {x.label()}" for x in view.insights]),
         ]
         for heading, rows in sections:
             lines += ["", f"## {heading} ({len(rows)})", ""]

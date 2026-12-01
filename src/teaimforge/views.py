@@ -15,8 +15,8 @@ from .domain import Domain
 from .errors import ExitCode, ForgeError
 from .findings import Finding, fold_findings
 from .gates import Gate, fold_gates
+from .insights import Insight, fold_insights
 from .items import Item, fold, parse_id
-from .lessons import Lesson, fold_lessons
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class ItemView:
     item: Item
     gates: tuple[Gate, ...]
     findings: tuple[Finding, ...]
-    lessons: tuple[Lesson, ...]
+    insights: tuple[Insight, ...]
     history: tuple[Mapping[str, Any], ...]  # state changes, oldest first
 
     def as_dict(self) -> dict[str, Any]:
@@ -34,7 +34,7 @@ class ItemView:
             **self.item.as_dict(),
             "gates": [g.as_dict() for g in self.gates],
             "findings": [f.as_dict() for f in self.findings],
-            "lessons": [lesson.as_dict() for lesson in self.lessons],
+            "insights": [insight.as_dict() for insight in self.insights],
             "history": [dict(h) for h in self.history],
         }
 
@@ -62,6 +62,6 @@ def describe_item(events: Iterable[Mapping[str, Any]], domain: Domain, item_id: 
         item=item,
         gates=tuple(g for g in fold_gates(log).values() if g.item == item_id),
         findings=tuple(f for f in fold_findings(log).values() if f.item == item_id),
-        lessons=tuple(x for x in fold_lessons(log).values() if x.from_item == item_id),
+        insights=tuple(x for x in fold_insights(log).values() if x.from_item == item_id),
         history=history,
     )

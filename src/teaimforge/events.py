@@ -45,7 +45,7 @@ CORE_EVENT_TYPES: tuple[str, ...] = (
     "gate_ruled",
     "finding",
     "finding_resolved",
-    "lesson",
+    "insight",
     "msg",
     "msg_state",
     "check_run",

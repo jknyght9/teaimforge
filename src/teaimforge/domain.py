@@ -10,7 +10,7 @@ from types import MappingProxyType
 from typing import Any
 
 from .schema import Field
-from .versions import VERSIONED
+from .versions import RESERVED_PREFIXES, RESERVED_TYPES, TEAM_WALL, VERSIONED
 from .workflow import BUILTIN_CHECKS, Check, Workflow, gate_kind_of
 
 _NAME = re.compile(r"^[a-z][a-z0-9]*$")
@@ -115,6 +115,21 @@ class Migration:
     summary: str
 
 
+def _lessons_became_insights(event: dict[str, Any]) -> dict[str, Any]:
+    """Events v1 → v2: the core's ``lesson`` record is now an ``insight``."""
+    if event.get("type") != "lesson":
+        return event
+    data = dict(event.get("data") or {})
+    old = data.pop("lesson_id", None)
+    if isinstance(old, str):
+        data["insight_id"] = old.replace("LESSON-", "INSIGHT-", 1)
+    return {**event, "type": "insight", "data": data}
+
+
+#: Migrations the core itself needs, applied for every team.
+CORE_MIGRATIONS = (Migration("events", 1, _lessons_became_insights, "lessons became insights"),)
+
+
 @dataclass(frozen=True)
 class Wall:
     """Something a role may not read or write (CONTRACT §9.1).
@@ -217,6 +232,9 @@ class Domain:
         prefixes = [t.prefix for t in self.item_types]
         if len(set(names)) != len(names) or len(set(prefixes)) != len(prefixes):
             raise ValueError("item type names and prefixes must be unique")
+        taken = sorted({*names, *prefixes} & (RESERVED_TYPES | RESERVED_PREFIXES))
+        if taken:
+            raise ValueError(f"item types use names the core reserves: {', '.join(taken)}")
         clash = sorted(set(self.item_schema) & set(CORE_FRONT_MATTER))
         if clash:
             raise ValueError(f"item schema redefines core front-matter keys: {', '.join(clash)}")
@@ -230,13 +248,18 @@ class Domain:
             raise ValueError(f"archivers: not domain roles: {', '.join(unknown)}")
         self._check_migrations()
 
+    @property
+    def all_migrations(self) -> tuple[Migration, ...]:
+        """The core's migrations, then the team's."""
+        return (*CORE_MIGRATIONS, *self.migrations)
+
     def _check_migrations(self) -> None:
         """Each kind's migrations form one unbroken chain ending at the current version."""
         for kind in sorted({m.kind for m in self.migrations}):
             if kind not in VERSIONED:
                 raise ValueError(f"migrations: unknown kind {kind!r}")
             current = VERSIONED[kind][1]
-            steps = sorted(m.from_version for m in self.migrations if m.kind == kind)
+            steps = sorted(m.from_version for m in self.all_migrations if m.kind == kind)
             if len(set(steps)) != len(steps):
                 raise ValueError(f"migrations: two {kind} migrations from the same version")
             if steps != list(range(steps[0], current)) or steps[0] < 0:
@@ -246,14 +269,33 @@ class Domain:
 
     def migration(self, kind: str, from_version: int) -> Migration | None:
         return next(
-            (m for m in self.migrations if m.kind == kind and m.from_version == from_version),
+            (m for m in self.all_migrations if m.kind == kind and m.from_version == from_version),
             None,
         )
+
+    @property
+    def team_wall(self) -> Wall:
+        """The core's wall: a team's state belongs to its own roles and the operator."""
+        return Wall(
+            TEAM_WALL,
+            (ANY_ROLE,),
+            exempt=tuple(self.all_roles),
+            read=("{state}/**",),
+            write=("{state}/**",),
+            reason=f"{self.state_dir}/ belongs to {self.title}'s own roles",
+        )
+
+    @property
+    def all_walls(self) -> tuple[Wall, ...]:
+        """The core's team wall, then the team's own walls."""
+        return (self.team_wall, *self.walls)
 
     def _check_walls(self) -> None:
         names = [w.name for w in self.walls]
         if len(set(names)) != len(names):
             raise ValueError("duplicate wall name")
+        if TEAM_WALL in names:
+            raise ValueError(f"wall name {TEAM_WALL!r} is the core's")
         known = {*self.all_roles, ANY_ROLE}
         types = {t.name for t in self.item_types}
         for wall in self.walls:

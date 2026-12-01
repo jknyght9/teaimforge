@@ -114,3 +114,15 @@ def test_output_modes(capsys: pytest.CaptureFixture[str]) -> None:
         '{"error": {"code": 1, "detail": "bad", "reason": "usage"}}',
     ]
     assert err == "testforge: bad [usage]\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "prefix"), [("insight", "INS"), ("note", "INSIGHT"), ("thing", "LESSON"), ("x", "MSG")]
+)
+def test_teams_cannot_take_the_cores_names(domain: Domain, name: str, prefix: str) -> None:
+    from dataclasses import replace  # noqa: PLC0415
+
+    from teaimforge.domain import ItemType  # noqa: PLC0415
+
+    with pytest.raises(ValueError, match="item types use names the core reserves"):
+        replace(domain, item_types=(ItemType(name, prefix),))

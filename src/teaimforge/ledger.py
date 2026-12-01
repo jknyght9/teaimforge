@@ -2,7 +2,7 @@
 """The ledger: readable views generated from the log.
 
 ``LEDGER.md`` shows what needs the operator, what is in progress, planned,
-parked, done and abandoned. ``lessons/LESSONS.md`` lists every lesson by tag.
+parked, done and abandoned. ``insights/INSIGHTS.md`` lists every insight by tag.
 Both are generated, never edited: the same log always produces the same bytes
 (nothing in them depends on the clock), so a check regenerates them in memory
 and compares.
@@ -18,13 +18,13 @@ from typing import Any
 from .domain import Domain
 from .gates import Gate, fold_gates
 from .index import replay
+from .insights import Insight, fold_insights
 from .items import Item, _write_atomic
-from .lessons import Lesson, fold_lessons
 from .paths import Layout
 from .workflow import ABANDONED, PARKED
 
 LEDGER_FILE = "LEDGER.md"
-LESSONS_FILE = "lessons/LESSONS.md"
+INSIGHTS_FILE = "insights/INSIGHTS.md"
 _DASH = " \u2014 "
 
 
@@ -50,7 +50,7 @@ class Ledger:
     def paths(self) -> dict[str, Path]:
         return {
             LEDGER_FILE: self.layout.state / LEDGER_FILE,
-            LESSONS_FILE: self.layout.state / LESSONS_FILE,
+            INSIGHTS_FILE: self.layout.state / INSIGHTS_FILE,
         }
 
     def render(self, events: Iterable[Mapping[str, Any]]) -> dict[str, str]:
@@ -58,10 +58,10 @@ class Ledger:
         log = list(events)
         items = list(replay(log, self.domain))
         gates = [g for g in fold_gates(log).values() if g.is_open]
-        lessons = list(fold_lessons(log).values())
+        insights = list(fold_insights(log).values())
         return {
             LEDGER_FILE: self._ledger(items, gates),
-            LESSONS_FILE: self._lessons(lessons),
+            INSIGHTS_FILE: self._insights(insights),
         }
 
     def stale(self, events: Iterable[Mapping[str, Any]]) -> list[str]:
@@ -165,30 +165,30 @@ class Ledger:
         )
         return "\n".join(lines) + "\n"
 
-    # ------------------------------------------------------------ LESSONS.md
+    # ------------------------------------------------------------ INSIGHTS.md
 
-    def _lessons(self, lessons: Sequence[Lesson]) -> str:
+    def _insights(self, insights: Sequence[Insight]) -> str:
         lines = [
-            f"# Lessons \u2014 {self.project}",
+            f"# Insights \u2014 {self.project}",
             "",
             f"Generated from the event log by `{self.domain.name} ledger`. "
-            "Do not edit: record lessons with `lesson add`.",
+            "Do not edit: record insights with `insight add`.",
             "",
         ]
-        if not lessons:
-            lines.append("No lessons yet.")
+        if not insights:
+            lines.append("No insights yet.")
             return "\n".join(lines) + "\n"
         lines += _table(
-            ("ID", "Lesson", "Tags", "From", "By"),
+            ("ID", "Insight", "Tags", "From", "By"),
             [
                 (x.id, x.summary, ", ".join(x.tags), x.from_item or "", x.actor)
-                for x in sorted(lessons, key=lambda x: x.id)
+                for x in sorted(insights, key=lambda x: x.id)
             ],
         )
-        tags = sorted({t for x in lessons for t in x.tags})
+        tags = sorted({t for x in insights for t in x.tags})
         if tags:
             lines += ["", "## By tag", ""]
             for tag in tags:
-                ids = ", ".join(x.id for x in sorted(lessons, key=lambda x: x.id) if tag in x.tags)
+                ids = ", ".join(x.id for x in sorted(insights, key=lambda x: x.id) if tag in x.tags)
                 lines.append(f"- **{tag}**: {ids}")
         return "\n".join(lines) + "\n"

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Findings, lessons, and the item view that shows them."""
+"""Findings, insights, and the item view that shows them."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from teaimforge.domain import Domain
 from teaimforge.errors import ExitCode, ForgeError
 from teaimforge.findings import Findings, fold_findings, parse_finding_id
 from teaimforge.identity import Identity
+from teaimforge.insights import Insights, check_tags
 from teaimforge.items import Item, Items
-from teaimforge.lessons import Lessons, check_tags
 from teaimforge.paths import Layout
 from teaimforge.views import describe_item
 
@@ -110,7 +110,7 @@ def test_writes_need_an_identity(layout: Layout, domain: Domain, item: Item) -> 
     assert refused(lambda: findings(layout, domain, None).add(item.id, "low", "x")).code == (
         ExitCode.INTERNAL
     )
-    assert refused(lambda: Lessons(layout, domain).add("x")).code == ExitCode.INTERNAL
+    assert refused(lambda: Insights(layout, domain).add("x")).code == ExitCode.INTERNAL
 
 
 # --- resolving ---------------------------------------------------------------------
@@ -188,33 +188,33 @@ def test_ids_and_folding() -> None:
     assert folded["WID-0001:F1"].status() == "fixed (verified by v)"
 
 
-# --- lessons -----------------------------------------------------------------------
+# --- insights -----------------------------------------------------------------------
 
 
-def test_lessons(layout: Layout, domain: Domain, item: Item) -> None:
-    lessons = Lessons(layout, domain, DEV)
-    first = lessons.add(
+def test_insights(layout: Layout, domain: Domain, item: Item) -> None:
+    insights = Insights(layout, domain, DEV)
+    first = insights.add(
         "  Never log request bodies ", from_item=item.id, tags=["Auth", "auth", "logging"]
     )
     assert (first.id, first.summary, first.tags, first.from_item) == (
-        "LESSON-0001",
+        "INSIGHT-0001",
         "Never log request bodies",
         ("auth", "logging"),
         item.id,
     )
-    second = lessons.add("Pin base images by digest")
+    second = insights.add("Pin base images by digest")
     assert (second.id, second.from_item, second.label()) == (
-        "LESSON-0002",
+        "INSIGHT-0002",
         None,
-        "LESSON-0002 — Pin base images by digest",
+        "INSIGHT-0002 — Pin base images by digest",
     )
-    event = list(lessons.store.events())[-2]
+    event = list(insights.store.events())[-2]
     assert (event["item"], event["title"], event["data"]["tags"]) == (
         item.id,
         "Login form",
         ["auth", "logging"],
     )
-    assert set(lessons.all()) == {"LESSON-0001", "LESSON-0002"}
+    assert set(insights.all()) == {"INSIGHT-0001", "INSIGHT-0002"}
 
 
 @pytest.mark.parametrize(
@@ -227,11 +227,11 @@ def test_lessons(layout: Layout, domain: Domain, item: Item) -> None:
         ({"summary": "x", "from_item": "nope"}, "invalid_id"),
     ],
 )
-def test_lesson_refusals(
+def test_insight_refusals(
     layout: Layout, domain: Domain, kwargs: dict[str, Any], reason: str
 ) -> None:
     summary = kwargs.pop("summary")
-    assert refused(lambda: Lessons(layout, domain, DEV).add(summary, **kwargs)).reason == reason
+    assert refused(lambda: Insights(layout, domain, DEV).add(summary, **kwargs)).reason == reason
 
 
 def test_check_tags_drops_blanks() -> None:
@@ -246,11 +246,11 @@ def test_describe_item(layout: Layout, domain: Domain, item: Item) -> None:
     items.move(item.id, "BUILD", note="go")
     raised = findings(layout, domain, VER).add(item.id, "high", "Echo")
     findings(layout, domain, VER).resolve(raised.id, "fixed")
-    Lessons(layout, domain, DEV).add("Mask secrets", from_item=item.id)
+    Insights(layout, domain, DEV).add("Mask secrets", from_item=item.id)
     view = describe_item(items.store.events(), domain, item.id)
     assert view.item.state == "BUILD"
     assert [f.status() for f in view.findings] == ["fixed (verified by verifier)"]
-    assert [x.id for x in view.lessons] == ["LESSON-0001"]
+    assert [x.id for x in view.insights] == ["INSIGHT-0001"]
     (step,) = view.history
     assert (step["from"], step["to"], step["note"], step["actor"]) == (
         "INTAKE",

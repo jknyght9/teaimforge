@@ -4,7 +4,7 @@
 A team builds one :class:`App` from its ``Domain`` and gets every generic
 command: ``init``, ``new``, ``move``, ``rename``, ``assign``, ``show``, ``list``,
 ``ledger``, ``reindex``, ``archive``, ``verify``, ``migrate``, ``backup``,
-``restore``, and the ``gate``, ``finding``, ``lesson``, ``msg`` and ``hook``
+``restore``, and the ``gate``, ``finding``, ``insight``, ``msg`` and ``hook``
 groups. A team adds to it through a few hooks rather than copying it:
 
 - ``new_options`` and ``new_fields``: extra options on ``new`` and the rule that
@@ -37,9 +37,9 @@ from .findings import RESOLUTIONS, Findings
 from .gates import CHANNELS, Gate, Gates
 from .identity import Identity, resolve, run_hook
 from .index import Index, require_type
+from .insights import Insights
 from .items import Item, Items
 from .ledger import Ledger
-from .lessons import Lessons
 from .messages import KINDS as MSG_KINDS
 from .messages import PRIORITIES as MSG_PRIORITIES
 from .messages import STATES as MSG_STATES
@@ -338,7 +338,7 @@ class _Builders:
         _id(p, "finding", "finding ID")
         p.add_argument("--how", choices=RESOLUTIONS, required=True)
 
-    def lesson_add(self, p: argparse.ArgumentParser) -> None:
+    def insight_add(self, p: argparse.ArgumentParser) -> None:
         p.add_argument("summary")
         p.add_argument("--from", dest="from_item", metavar="ID")
         p.add_argument("--tag", action="append", default=[])
@@ -411,7 +411,9 @@ def _core_commands(app: App) -> list[Command]:
         Command("finding resolve", "resolve a finding", _cmd_finding_resolve, b.finding_resolve),
         Command("msg send", "send a message", _cmd_msg_send, b.msg_send, "relay messages"),
         Command("msg state", "record a message state change", _cmd_msg_state, b.msg_state),
-        Command("lesson add", "add a lesson", _cmd_lesson_add, b.lesson_add, "record lessons"),
+        Command(
+            "insight add", "add an insight", _cmd_insight_add, b.insight_add, "record insights"
+        ),
         Command(
             "hook identity",
             "PreToolUse: pin the caller's role",
@@ -580,12 +582,12 @@ def _cmd_finding_resolve(ctx: Context) -> None:
     )
 
 
-def _cmd_lesson_add(ctx: Context) -> None:
+def _cmd_insight_add(ctx: Context) -> None:
     layout, _ = ctx.layout()
-    lesson = Lessons(layout, ctx.domain, ctx.identity).add(
+    insight = Insights(layout, ctx.domain, ctx.identity).add(
         ctx.args.summary, from_item=ctx.args.from_item, tags=ctx.args.tag
     )
-    ctx.out.result(lesson.as_dict(), f"Recorded {lesson.label()}")
+    ctx.out.result(insight.as_dict(), f"Recorded {insight.label()}")
 
 
 def _cmd_msg_send(ctx: Context) -> None:
@@ -610,19 +612,19 @@ def _cmd_msg_state(ctx: Context) -> None:
     ctx.out.result(message.as_dict(), f"{message.label()}{_DASH}{message.state}{until}")
 
 
-def _show_lesson(ctx: Context, layout: Layout) -> None:
-    lesson = Lessons(layout, ctx.domain).all().get(ctx.args.id)
-    if lesson is None:
-        raise ForgeError(ExitCode.NOT_FOUND, "lesson_not_found", f"no lesson {ctx.args.id}")
-    tags = f" [{', '.join(lesson.tags)}]" if lesson.tags else ""
-    source = f"{_DASH}from {lesson.from_item}" if lesson.from_item else ""
-    ctx.out.result(lesson.as_dict(), f"{lesson.label()}{tags}{source}")
+def _show_insight(ctx: Context, layout: Layout) -> None:
+    insight = Insights(layout, ctx.domain).all().get(ctx.args.id)
+    if insight is None:
+        raise ForgeError(ExitCode.NOT_FOUND, "insight_not_found", f"no insight {ctx.args.id}")
+    tags = f" [{', '.join(insight.tags)}]" if insight.tags else ""
+    source = f"{_DASH}from {insight.from_item}" if insight.from_item else ""
+    ctx.out.result(insight.as_dict(), f"{insight.label()}{tags}{source}")
 
 
 def _cmd_show(ctx: Context) -> None:
     layout, _ = ctx.layout()
-    if ctx.args.id.startswith("LESSON-"):
-        _show_lesson(ctx, layout)
+    if ctx.args.id.startswith("INSIGHT-"):
+        _show_insight(ctx, layout)
         return
     view = describe_item(list(EventStore(layout, ctx.domain).events()), ctx.domain, ctx.args.id)
     item = view.item
@@ -643,7 +645,7 @@ def _cmd_show(ctx: Context) -> None:
                 for f in view.findings
             ],
         ),
-        ("Lessons", [x.label() for x in view.lessons]),
+        ("Insights", [x.label() for x in view.insights]),
         (
             "History",
             [
@@ -769,6 +771,7 @@ def describe_plan(plan: Plan) -> str:
         parts.append(f"{len(plan.items)} item file{'s' if len(plan.items) != 1 else ''} ({ids})")
     if plan.config:
         parts.append("config.yaml")
+    parts += [f"{name} (retired)" for name in plan.retired]
     return ", ".join(parts)
 
 

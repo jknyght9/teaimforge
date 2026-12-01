@@ -126,7 +126,7 @@ def test_plan_names_what_is_old(layout: Layout, domain: Domain, v0_domain: Domai
     assert [i for i, _ in plan.items] == ["WID-0001", "WID-0002"]
     assert plan.config
     assert plan.as_dict()["oldest"] == {"events": 0, "front_matter": 0, "config": 0}
-    assert plan.as_dict()["current"] == {"events": 1, "front_matter": 1, "config": 1}
+    assert plan.as_dict()["current"] == {"events": 2, "front_matter": 1, "config": 1}
 
 
 def test_migrate_rewrites_everything_and_keeps_a_backup(
@@ -154,7 +154,7 @@ def test_migrate_rewrites_everything_and_keeps_a_backup(
     assert store.verify().ok
     events = list(store.events())
     assert [e["id"] for e in events[:-1]] == old_ids
-    assert {e["v"] for e in events} == {1}
+    assert {e["v"] for e in events} == {2}
     assert fold(events, domain) == original
     last = events[-1]
     assert last["type"] == "migrated"
@@ -245,7 +245,7 @@ def test_an_event_keeps_its_identity_whatever_a_migration_returns(domain: Domain
     sly = replace(domain, migrations=(Migration("events", 0, rewrites_everything, "sly"),))
     record = {"v": 0, "id": "evt_A", "ts": "then", "prev": "p", "kind": "created"}
     out = upgrade("events", record, sly, "here")
-    assert out == {"v": 1, "id": "evt_A", "ts": "then", "prev": "p", "kind": "created"}
+    assert out == {"v": 2, "id": "evt_A", "ts": "then", "prev": "p", "kind": "created"}
     assert record["v"] == 0
     assert upgrade("events", "not a record", sly, "here") == "not a record"
     assert upgrade("events", {"v": True}, sly, "here") == {"v": True}
@@ -259,10 +259,10 @@ def test_newer_records_say_to_upgrade(layout: Layout, domain: Domain) -> None:
     assert "unsupported front-matter schema 2; upgrade to a newer release" in err.detail
     lines = layout.events.read_bytes().splitlines()
     event = json.loads(lines[0])
-    event["v"] = 2
+    event["v"] = 3
     layout.events.write_bytes(serialize(event) + b"\n")
     err = refused(lambda: list(EventStore(layout, domain).events()))
-    assert "unsupported event version 2; upgrade to a newer release" in err.detail
+    assert "unsupported event version 3; upgrade to a newer release" in err.detail
 
 
 def test_corrupt_inputs_are_data_errors(layout: Layout, domain: Domain) -> None:
@@ -280,7 +280,8 @@ def test_corrupt_inputs_are_data_errors(layout: Layout, domain: Domain) -> None:
             (Migration("events", 0, dict, "a"), Migration("events", 0, dict, "b")),
             "two events migrations from the same version",
         ),
-        ((Migration("events", 1, dict, "x"),), r"events steps \[1\] must run unbroken up to 1"),
+        ((Migration("events", 1, dict, "x"),), "two events migrations from the same version"),
+        ((Migration("front_matter", 1, dict, "x"),), r"front_matter steps \[1\] must run unbroken"),
         ((Migration("config", -1, dict, "x"),), r"config steps \[-1\] must run unbroken"),
     ],
 )
@@ -289,3 +290,85 @@ def test_migrations_must_form_a_chain(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         replace(domain, migrations=migrations)
+
+
+# ------------------------------------------------- the core's own migration
+
+
+def write_v1_lessons(layout: Layout, domain: Domain) -> None:
+    """A log from before insights: two lessons, one naming an item, at event v1."""
+    item = Items(layout, domain, ORCH).create("widget", "W", {})
+    store = EventStore(layout, domain)
+    created = next(iter(store.events()))
+    prev, lines = GENESIS_PREV, []
+    plain = {k: v for k, v in created.items() if k not in ("item", "title")}
+    records = [
+        {**created, "v": 1},
+        {
+            **plain,
+            "v": 1,
+            "id": "evt_01JD3Q9X7Z8M4N2P5R6S7T8V9W",
+            "type": "lesson",
+            "data": {"lesson_id": "LESSON-0001", "summary": "Check labels", "tags": ["ui"]},
+        },
+        {
+            **created,
+            "v": 1,
+            "id": "evt_01JD3Q9X7Z8M4N2P5R6S7T8V9X",
+            "type": "lesson",
+            "data": {"lesson_id": "LESSON-0002", "summary": "Ask early", "from_item": item.id},
+        },
+    ]
+    for record in records:
+        record["prev"] = prev
+        line = serialize(record)
+        lines.append(line)
+        prev = line_hash(line)
+    layout.events.write_bytes(b"".join(line + b"\n" for line in lines))
+    (layout.state / "lessons").mkdir()
+    (layout.state / "lessons" / "LESSONS.md").write_text("# Lessons\n")
+
+
+def test_old_lessons_read_as_insights(layout: Layout, domain: Domain) -> None:
+    from teaimforge.insights import Insights  # noqa: PLC0415
+
+    write_v1_lessons(layout, domain)
+    found = Insights(layout, domain).all()
+    assert sorted(found) == ["INSIGHT-0001", "INSIGHT-0002"]
+    assert found["INSIGHT-0002"].from_item == "WID-0001"
+    assert found["INSIGHT-0001"].tags == ("ui",)
+    added = Insights(layout, domain, ORCH).add("Next one")
+    assert added.id == "INSIGHT-0003"
+
+
+def test_migrate_turns_lessons_into_insights(layout: Layout, domain: Domain) -> None:
+    write_v1_lessons(layout, domain)
+    plan = Migrator(layout, domain).plan()
+    assert (plan.events, plan.retired) == (3, ("lessons/LESSONS.md",))
+    assert plan.as_dict()["retired"] == ["lessons/LESSONS.md"]
+    done = Migrator(layout, domain, OP).run(now=NOW)
+    backup = layout.state / str(done.backup)
+    assert (backup / "lessons" / "LESSONS.md").read_text() == "# Lessons\n"
+    assert not (layout.state / "lessons").exists()
+    store = EventStore(layout, domain)
+    assert store.verify().ok
+    raw = [json.loads(line) for line in layout.events.read_bytes().splitlines()]
+    assert [e["type"] for e in raw] == ["created", "insight", "insight", "migrated"]
+    assert raw[1]["data"] == {
+        "insight_id": "INSIGHT-0001",
+        "summary": "Check labels",
+        "tags": ["ui"],
+    }
+    assert {e["v"] for e in raw} == {2}
+    assert Migrator(layout, domain).plan().empty
+
+
+def test_a_retired_file_in_a_shared_folder_leaves_the_folder(
+    layout: Layout, domain: Domain
+) -> None:
+    (layout.state / "lessons").mkdir()
+    (layout.state / "lessons" / "LESSONS.md").write_text("x")
+    (layout.state / "lessons" / "mine.md").write_text("kept")
+    done = Migrator(layout, domain, OP).run(now=NOW)
+    assert done.plan.retired == ("lessons/LESSONS.md",)
+    assert (layout.state / "lessons" / "mine.md").read_text() == "kept"

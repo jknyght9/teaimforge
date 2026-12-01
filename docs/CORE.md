@@ -32,7 +32,7 @@ The short version: **the core runs workflows; a domain defines them.**
 | Gates | Gate engine (rulings, desk-only, channels, expiry); universal gates CHARTER, ESC, MCP, PACK, RISK | Domain gates (e.g. spec approval, final evaluation, dependency, container, run) |
 | Autonomy, loops, limits | Engine and settings | Default limits |
 | Coordination | Orchestrator relay, message states, wake-ups | — |
-| Learning loop | Lessons, promotion to rules, metrics | Example rules |
+| Learning loop | Insights, promotion to rules, metrics | Example rules |
 | Charter | Charter structure and change control (PRODUCT, RULES, CONVENTIONS, DESIGN, GLOSSARY, templates) | Interview questions and starter content |
 | Tool and MCP layer | Per-role scoping, MCP gate, packs mechanism | Its catalog of servers and packs |
 | Independent auditor | The pattern: scheduled sweeps, findings with deadlines, RISK acceptance | The standard it audits against |
@@ -44,7 +44,7 @@ The short version: **the core runs workflows; a domain defines them.**
 
 | | Codersforge | A curriculum plugin |
 |---|---|---|
-| Item types | Epic, Feature, Bug, Chore, Refactor, Spike, Security finding | Course, Module, Lesson, Assessment, Revision |
+| Item types | Epic, Feature, Bug, Chore, Refactor, Spike, Security finding | Course, Module, Reading, Lesson, Lab, Assessment |
 | Roles | Product Analyst, Architect, Test Engineer, Developer, Verifier, Data Analyst, Tech Writer, Presenter, Security Auditor | e.g. Curriculum Lead, Instructional Designer, Subject Expert, Assessment Writer, Accessibility Reviewer, Editor |
 | "Nothing grades its own work" | Tests written blind; Verifier independent of Developer | Assessments written blind to lesson drafts; review independent of the author |
 | Auditor standard | NIST SSDF, CIS Docker Benchmark | e.g. accessibility (WCAG), copyright and licensing, student-data privacy |
@@ -135,6 +135,9 @@ An item type has a name, an ID prefix, the path of its primary file under the
 state folder (default `active/{id}/spec.md`), its initial state, and the body a
 new file starts with. IDs are `<PREFIX>-<NNNN>`, allocated one past the highest
 ever created for that prefix, inside the store's write lock, and never reused.
+The core reserves some names: a domain's item types may not be named
+`insight`, `lesson`, `person` or `message`, nor use the prefixes `INSIGHT`,
+`LESSON`, `PERSON` or `MSG`.
 
 The primary file starts with front-matter: the core keys `schema`, `id`,
 `title`, `type`, `state`, then the domain's `item_schema` fields in order, then
@@ -237,7 +240,7 @@ Gate IDs are `<ITEM-ID>:<KIND>:<n>`, or `<KIND>:<n>` for a project gate.
 Workflows refer to gate kinds (`gate:G1`), and a workflow may require gates to
 abandon an item (`abandon_requires`).
 
-### Findings and lessons
+### Findings and insights
 
 A **finding** is a problem a reviewing role raises against an open item. The
 domain names who may raise them (`finding_sources`; the operator always may)
@@ -249,12 +252,14 @@ and the severity scale (`severities`). Finding IDs are `<ITEM-ID>:F<n>`.
 | Resolving | Once, as `fixed`, `accepted` or `invalid`, by the role that raised it or the operator; `verified_by` records who |
 | Accepting | Only the operator, and never for `no_accept_sources` (the domain manages that risk elsewhere) |
 
-A **lesson** is what the team learned, recorded by any role as `LESSON-<NNNN>`
-with tags (lower-case words joined by hyphens, at most 10) and optionally the
-item it came from. Tags are how context loading finds lessons later.
+An **insight** is what the team learned, recorded by any role as
+`INSIGHT-<NNNN>` with tags (lower-case words joined by hyphens, at most 10) and
+optionally the item it came from. Tags are how context loading finds insights
+later. (Insights were called lessons before core 0.17; a lesson is a curriculum
+team's unit of teaching.)
 
 `teaimforge.views.describe_item` assembles everything the log says about an
-item (gates, findings, lessons and state history) for a `show` command.
+item (gates, findings, insights and state history) for a `show` command.
 
 ### Messages
 
@@ -289,6 +294,14 @@ segment and `**` any depth:
 Wall("verifier", ("verifier",), read=("{state}/active/{item}/notes/**",), while_states=("VERIFY",))
 ```
 
+**The team wall.** Besides a domain's own walls, the core adds one to every
+team: its state folder belongs to its own roles and the operator. An agent with
+no role in the team (another team's agent, or a general-purpose agent such as
+Explore) may not read or write anything under `{state}/`. The wall is named
+`team`, and a domain may not declare a wall of that name. Another team still
+reads this one through its read-only commands (`show`, `list`), which do not go
+through the hook.
+
 Every refusal writes a `wall_violation` event (`wall`, `action`, `attempted`,
 `denied: true`, and `agent_type` for an agent with no role) and exits 2 with
 reason `wall`. Item writes are checked inside `Items` and `Findings`; file
@@ -316,7 +329,7 @@ missing primary file is recreated from the log with its type's starting body.
 
 `teaimforge.ledger.Ledger` generates two readable views from the log:
 `LEDGER.md` (what needs the operator, then items in progress, planned, parked,
-done and abandoned) and `lessons/LESSONS.md` (every lesson, and lessons by
+done and abandoned) and `insights/INSIGHTS.md` (every insight, and insights by
 tag). Nothing in them depends on the clock, so the same log always produces the
 same bytes; a check regenerates them in memory and compares, which also catches
 hand edits. Archived items are counted, not listed, so the ledger stays short.
@@ -330,7 +343,7 @@ Only the core roles and the domain's `archivers` may archive, and walls on the
 item type still apply.
 
 The rollup holds the item's front-matter, its history, gates, findings and
-lessons, then every file from its folder in a fenced block. Links and non-UTF-8
+insights, then every file from its folder in a fenced block. Links and non-UTF-8
 files are refused rather than skipped, so nothing is lost silently.
 
 The rollup cannot be rebuilt from the log, so it is written before the `state`
@@ -342,10 +355,11 @@ rollup instead of rewriting it.
 ### Migrations
 
 Schema versions live in `teaimforge.versions`: events (`v`), item
-front-matter (`schema`) and `config.yaml` (`schema`), all 1 today. A reader of
-version N accepts every record of version N or lower: each reader calls
-`upgrade()` before validating, which applies the domain's `migrations` one step
-at a time, so the rest of the core only ever sees current records. An older
+front-matter (`schema`) and `config.yaml` (`schema`). Events are at version 2
+(lessons became insights); front-matter and config at 1. A reader of version N
+accepts every record of version N or lower: each reader calls `upgrade()`
+before validating, which applies the core's migrations and then the domain's,
+one step at a time, so the rest of the core only ever sees current records. An older
 record with no migration path is a DATA error (`migration_missing`); a newer one
 says to upgrade the release.
 
@@ -354,9 +368,12 @@ Migration("events", 0, rename_role_to_actor, "role became actor")
 ```
 
 A `Migration` upgrades one record of a kind from `from_version` to
-`from_version + 1`. Each kind's migrations must form an unbroken chain ending
-at the current version, or the domain refuses to build. A migration cannot
-change an event's `id`, `ts` or `prev`.
+`from_version + 1`. Each kind's migrations, the core's and the domain's
+together, must form an unbroken chain ending at the current version, or the
+domain refuses to build; the core owns events 1 → 2, so a domain's own event
+migrations end at 1. A migration cannot change an event's `id`, `ts` or `prev`.
+A run also backs up and removes generated files a core change retired
+(`lessons/LESSONS.md`).
 
 `teaimforge.migrate.Migrator` makes the upgrade permanent. `plan()` is
 read-only and names what is old. `run()` is operator-only and, under the store
@@ -408,7 +425,7 @@ APP = App(
 
 The core supplies `init`, `new`, `move`, `rename`, `assign`, `show`, `list`,
 `ledger`, `reindex`, `archive`, `verify`, `migrate`, `backup`, `restore`, and the
-`gate`, `finding`, `lesson`, `msg` and `hook` groups. A team adds commands of
+`gate`, `finding`, `insight`, `msg` and `hook` groups. A team adds commands of
 its own, or replaces a core one, with `commands=(Command(...),)`. A command
 marked `writes=False` runs without a pinned identity and must write nothing;
 every other command resolves the identity before it does anything, so a
@@ -438,9 +455,9 @@ Codersforge adds `packs`, `checks`, `coverage_min_changed_lines`, `mcp`,
 ### Events
 
 Core event types: `created`, `renamed`, `state`, `assigned`, `gate_opened`,
-`gate_ruled`, `finding`, `finding_resolved`, `lesson`, `msg`, `msg_state`,
+`gate_ruled`, `finding`, `finding_resolved`, `insight`, `msg`, `msg_state`,
 `check_run`, `sync`, `budget`, `wall_violation`, `agent_start`, `agent_stop`,
-`tool_use`. A domain adds its own (Codersforge adds `commit` and `pr`).
+`tool_use`, `migrated`, `backed_up`, `restored`. A domain adds its own (Codersforge adds `commit` and `pr`).
 The envelope, hash chain and write rules are core and identical for every
 domain.
 
@@ -486,16 +503,16 @@ decisions and unreleased work — not as hidden code.
 | Items and IDs: item types, allocation, front-matter, create/rename/assign | Done (FEAT-0004) |
 | Workflow engine: YAML definitions, named checks, PARKED/ABANDONED, stricter-only overrides, generated docs | Done (FEAT-0005) |
 | Gates: kinds with their own rulings, open/rule/list, operator-only, desk-only baseline and item types, abandon gates | Done (FEAT-0006) |
-| Findings and lessons; item view for `show` | Done (FEAT-0007) |
+| Findings and insights; item view for `show` | Done (FEAT-0007) |
 | Messages: relay, allowed pairs, blocked attempts on the log, states | Done (FEAT-0008) |
 | Walls: information barriers and protected files, item-write checks, lane-guard hook | Done (FEAT-0009) |
 | Index: SQLite cache, freshness check, list queries, reindex repairs | Done (FEAT-0010) |
-| Ledger: LEDGER.md and LESSONS.md, byte-for-byte staleness check | Done (FEAT-0011) |
+| Ledger: LEDGER.md and INSIGHTS.md, byte-for-byte staleness check | Done (FEAT-0011) |
 | Archive: rollup with recorded hash, frozen archived items, resumable | Done (FEAT-0012) |
 | Migrations: upgrade on read, `migrate` with backup and re-chained log | Done (FEAT-0014) |
 | Private state: own git repository, age-encrypted backup, verified restore | Done (FEAT-0015) |
-| Insights (renamed from lessons), reserved core names, walls between teams | Next |
-| Parent links and `children_in`; index and ledger by parent | Then |
+| Insights (renamed from lessons), reserved core names, the team wall | Done (0.17) |
+| Parent links and `children_in`; index and ledger by parent | Next |
 | Signed identity for MCP calls | With the MCP server |
 
 The full order, and why, is in `docs/reviews/courseforge-fit.md` §9.

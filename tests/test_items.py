@@ -298,7 +298,7 @@ def test_fold_follows_state_and_ignores_strays(domain: Domain) -> None:
         ev("created", "OLD-0001", kind="retired", path="q"),
         ev("state", "WID-0001", **{"from": "INTAKE", "to": "PLAN"}),
         ev("state", "WID-0404", **{"from": "INTAKE", "to": "PLAN"}),
-        ev("lesson", None, summary="x"),
+        ev("insight", None, summary="x"),
     ]
     items = fold(events, domain)
     assert items["WID-0001"].state == "PLAN"

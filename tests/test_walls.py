@@ -123,7 +123,7 @@ def test_state_and_agent_files(
     layout: Layout, domain: Domain, relative: str, action: str, denied: bool
 ) -> None:
     path = layout.root / relative
-    for role in ("developer", "orchestrator", None):
+    for role in ("developer", "orchestrator"):
         found = path_denial(domain, layout, role, action=action, path=path)
         assert (found is not None) is denied, (role, relative, action)
     assert path_denial(domain, layout, "operator", action=action, path=path) is None
@@ -287,3 +287,34 @@ def test_run_hook_fails_closed_when_the_hook_fails(layout: Layout, domain: Domai
     specific = out["hookSpecificOutput"]
     assert specific["permissionDecision"] == "deny"
     assert "log_truncated" in specific["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(
+    "relative", [".testforge/config.yaml", ".testforge/active/WID-0001/spec.md", ".testforge"]
+)
+@pytest.mark.parametrize("action", [READ, WRITE])
+def test_agents_from_outside_the_team_are_walled_off_its_state(
+    layout: Layout, domain: Domain, relative: str, action: str
+) -> None:
+    found = path_denial(domain, layout, None, action=action, path=layout.root / relative)
+    if relative == ".testforge":
+        assert found is None  # the folder itself; its contents are walled
+        return
+    assert found is not None
+    assert found.wall.name == "team"
+    assert found.message().endswith(".testforge/ belongs to Testforge's own roles")
+    for role in ("developer", "verifier", "orchestrator", "operator"):
+        if relative.endswith("config.yaml") and action == WRITE:
+            continue  # the domain's state wall protects it from roles too
+        assert path_denial(domain, layout, role, action=action, path=layout.root / relative) is None
+
+
+def test_outside_agents_may_still_touch_the_product(layout: Layout, domain: Domain) -> None:
+    assert path_denial(domain, layout, None, action=WRITE, path=layout.root / "src/app.py") is None
+
+
+def test_the_team_wall_name_is_the_cores(domain: Domain) -> None:
+    from dataclasses import replace  # noqa: PLC0415
+
+    with pytest.raises(ValueError, match="wall name 'team' is the core's"):
+        replace(domain, walls=(Wall("team", ("*",), read=("x",)),))

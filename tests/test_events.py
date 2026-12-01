@@ -44,7 +44,7 @@ def test_first_event_chains_from_genesis(store: EventStore) -> None:
         title="A",
     )
     assert event["prev"] == GENESIS_PREV
-    assert event["v"] == 1
+    assert event["v"] == 2
     assert event["id"].startswith("evt_")
 
 
@@ -66,7 +66,7 @@ def test_each_event_chains_to_the_previous_line(store: EventStore) -> None:
 
 
 def test_lines_are_canonical_and_newline_terminated(store: EventStore) -> None:
-    event = store.append("lesson", actor="verifier", session="s1", data={"summary": "naïve ✓"})
+    event = store.append("insight", actor="verifier", session="s1", data={"summary": "naïve ✓"})
     data = store.layout.events.read_bytes()
     assert data.endswith(b"\n")
     assert data.rstrip(b"\n") == serialize(event)
@@ -83,7 +83,7 @@ def test_verify_empty_and_missing_logs(store: EventStore, layout: Layout) -> Non
 
 def test_tampering_is_detected_at_the_next_line(store: EventStore) -> None:
     for i in range(4):
-        store.append("lesson", actor="verifier", session="s1", data={"n": i})
+        store.append("insight", actor="verifier", session="s1", data={"n": i})
     lines = raw_lines(store)
     lines[1] = lines[1].replace(b'"n":1', b'"n":7')
     store.layout.events.write_bytes(b"\n".join(lines) + b"\n")
@@ -95,7 +95,7 @@ def test_tampering_is_detected_at_the_next_line(store: EventStore) -> None:
 
 def test_deleting_a_line_is_detected(store: EventStore) -> None:
     for i in range(3):
-        store.append("lesson", actor="verifier", session="s1", data={"n": i})
+        store.append("insight", actor="verifier", session="s1", data={"n": i})
     lines = raw_lines(store)
     del lines[1]
     store.layout.events.write_bytes(b"\n".join(lines) + b"\n")
@@ -111,7 +111,7 @@ def test_deleting_a_line_is_detected(store: EventStore) -> None:
     ],
 )
 def test_verify_reports_bad_lines(store: EventStore, mutate: object, reason: str) -> None:
-    store.append("lesson", actor="verifier", session="s1", data={})
+    store.append("insight", actor="verifier", session="s1", data={})
     data = store.layout.events.read_bytes()
     store.layout.events.write_bytes(mutate(data))  # type: ignore[operator]
     result = store.verify()
@@ -121,18 +121,18 @@ def test_verify_reports_bad_lines(store: EventStore, mutate: object, reason: str
 
 
 def test_non_canonical_line_is_detected(store: EventStore) -> None:
-    store.append("lesson", actor="verifier", session="s1", data={"a": 1})
+    store.append("insight", actor="verifier", session="s1", data={"a": 1})
     event = json.loads(store.layout.events.read_bytes())
     store.layout.events.write_bytes(json.dumps(event, indent=None).encode() + b"\n")
     assert "canonical" in (store.verify().reason or "")
 
 
 def test_append_after_truncated_write_is_refused(store: EventStore) -> None:
-    store.append("lesson", actor="verifier", session="s1", data={})
+    store.append("insight", actor="verifier", session="s1", data={})
     with store.layout.events.open("ab") as handle:
         handle.write(b'{"v":1')
     with pytest.raises(ForgeError) as exc:
-        store.append("lesson", actor="verifier", session="s1", data={})
+        store.append("insight", actor="verifier", session="s1", data={})
     assert exc.value.reason == "log_truncated"
 
 
@@ -146,7 +146,7 @@ def test_events_reader(store: EventStore) -> None:
 
 
 def test_reader_rejects_malformed_and_incomplete_lines(store: EventStore) -> None:
-    store.append("lesson", actor="verifier", session="s1", data={})
+    store.append("insight", actor="verifier", session="s1", data={})
     path = store.layout.events
     path.write_bytes(path.read_bytes() + b"oops\n")
     with pytest.raises(ForgeError) as exc:
@@ -193,14 +193,14 @@ def test_invalid_events_are_refused(
     args: dict[str, object] = {"actor": "verifier", "session": "s1", "item": None, "title": None}
     args.update(kwargs)
     with pytest.raises(ForgeError) as exc:
-        store.append("lesson", data={}, **args)  # type: ignore[arg-type]
+        store.append("insight", data={}, **args)  # type: ignore[arg-type]
     assert message in exc.value.detail
     assert store.layout.events.read_bytes() == b""
 
 
 def test_oversized_event_is_refused(store: EventStore) -> None:
     with pytest.raises(ForgeError) as exc:
-        store.append("lesson", actor="verifier", session="s1", data={"blob": "x" * MAX_LINE_BYTES})
+        store.append("insight", actor="verifier", session="s1", data={"blob": "x" * MAX_LINE_BYTES})
     assert exc.value.code == ExitCode.USAGE
     assert exc.value.reason == "event_too_large"
     assert store.layout.events.read_bytes() == b""
@@ -212,14 +212,14 @@ def test_lock_timeout_exits_4(store: EventStore, layout: Layout) -> None:
     try:
         quick = EventStore(layout, store.domain, lock_timeout=0.05)
         with pytest.raises(ForgeError) as exc:
-            quick.append("lesson", actor="verifier", session="s1", data={})
+            quick.append("insight", actor="verifier", session="s1", data={})
         assert exc.value.code == ExitCode.CONFLICT
         assert int(exc.value.code) == 4
         assert exc.value.reason == "lock_timeout"
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
-    store.append("lesson", actor="verifier", session="s1", data={})  # lock released: works again
+    store.append("insight", actor="verifier", session="s1", data={})  # lock released: works again
 
 
 def test_fifty_concurrent_writers(store: EventStore, layout: Layout) -> None:
@@ -234,7 +234,7 @@ def test_fifty_concurrent_writers(store: EventStore, layout: Layout) -> None:
         domain = Domain("testforge", "Testforge", ".testforge", "TESTFORGE")
         store = EventStore(Layout.at(Path(sys.argv[1]), domain), domain, lock_timeout=60)
         for i in range(4):
-            store.append("lesson", actor="operator", session="w" + sys.argv[2], data={{"i": i}})
+            store.append("insight", actor="operator", session="w" + sys.argv[2], data={{"i": i}})
         """
     )
     procs = [
@@ -251,10 +251,10 @@ def test_fifty_concurrent_writers(store: EventStore, layout: Layout) -> None:
 
 def test_envelope_check_directly() -> None:
     good = {
-        "v": 1,
+        "v": 2,
         "id": "evt_01JD3Q9X7Z8M4N2P5R6S7T8V9W",
         "ts": "2026-11-18T16:04:11.523Z",
-        "type": "lesson",
+        "type": "insight",
         "actor": "verifier",
         "session": "s",
         "data": {},
@@ -262,7 +262,8 @@ def test_envelope_check_directly() -> None:
     }
     check_envelope(good)
     for key, value in [
-        ("v", 2),
+        ("v", 3),
+        ("v", 1),
         ("v", True),
         ("id", "evt_bad"),
         ("ts", "2026-11-18 16:04:11"),
@@ -293,13 +294,13 @@ def test_fsync_is_called(store: EventStore, monkeypatch: pytest.MonkeyPatch) -> 
         real(fd)
 
     monkeypatch.setattr(os, "fsync", tracking_fsync)
-    store.append("lesson", actor="verifier", session="s1", data={})
+    store.append("insight", actor="verifier", session="s1", data={})
     assert calls
 
 
 def test_large_log_tail_read(store: EventStore) -> None:
     for i in range(60):
-        store.append("lesson", actor="verifier", session="s1", data={"pad": "y" * 200, "i": i})
+        store.append("insight", actor="verifier", session="s1", data={"pad": "y" * 200, "i": i})
     assert store.verify().ok
     assert store.verify().events == 60
 
@@ -307,5 +308,5 @@ def test_large_log_tail_read(store: EventStore) -> None:
 def test_store_on_path_without_log(tmp_path: Path, domain: Domain) -> None:
     layout = Layout.at(tmp_path, domain)
     layout.state.mkdir()
-    EventStore(layout, domain).append("lesson", actor="verifier", session="s1", data={})
+    EventStore(layout, domain).append("insight", actor="verifier", session="s1", data={})
     assert EventStore(layout, domain).verify().events == 1
