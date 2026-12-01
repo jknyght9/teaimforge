@@ -389,6 +389,31 @@ It decrypts into a private folder beside it, accepting only regular files under
 the recorded last hash, then moves the folder into place and records
 `restored`. Without `age` installed, both exit 3 (`age_missing`).
 
+### Command line
+
+`teaimforge.cli.App` is the command line every team shares. A team builds one
+from its `Domain` and exposes `App.main` as its entry point:
+
+```python
+APP = App(
+    DOMAIN,
+    version=__version__,
+    description="Codersforge: a gated, multi-agent product team for Claude Code.",
+    new_options=_new_options,  # extra options on `new`
+    new_fields=_new_fields,  # turn them into the new item's front-matter, or refuse
+    list_filters=("epic",),  # `list --epic ID`
+    show_fields=("priority", "severity", "epic"),  # printed by `show` when set
+)
+```
+
+The core supplies `init`, `new`, `move`, `rename`, `assign`, `show`, `list`,
+`ledger`, `reindex`, `archive`, `verify`, `migrate`, `backup`, `restore`, and the
+`gate`, `finding`, `lesson`, `msg` and `hook` groups. A team adds commands of
+its own, or replaces a core one, with `commands=(Command(...),)`. A command
+marked `writes=False` runs without a pinned identity and must write nothing;
+every other command resolves the identity before it does anything, so a
+refusal comes first.
+
 ### Config
 
 `<state_dir>/config.yaml` has a core part and a domain part, validated together.
@@ -456,9 +481,8 @@ decisions and unreleased work — not as hidden code.
 | Domain definition (`Domain`) | Done — name, state dir, env prefix, event types, config schema |
 | Config: strict, domain-extensible loading; root discovery; `init` | Done (FEAT-0013) |
 | Event store: locked, fsynced, hash-chained append; ULIDs; envelope validation; `verify`; streaming reader | Done (FEAT-0002) |
-| CLI engine (command registry supplied by the domain) | Next — before items and state machines |
+| Command line: core `App` with team hooks | Done |
 | Role identity: core roles, pinning, `identity` hook | Done (FEAT-0003) |
-| Walls; signed identity for MCP calls | Next — with the MCP server |
 | Items and IDs: item types, allocation, front-matter, create/rename/assign | Done (FEAT-0004) |
 | Workflow engine: YAML definitions, named checks, PARKED/ABANDONED, stricter-only overrides, generated docs | Done (FEAT-0005) |
 | Gates: kinds with their own rulings, open/rule/list, operator-only, desk-only baseline and item types, abandon gates | Done (FEAT-0006) |
@@ -470,6 +494,11 @@ decisions and unreleased work — not as hidden code.
 | Archive: rollup with recorded hash, frozen archived items, resumable | Done (FEAT-0012) |
 | Migrations: upgrade on read, `migrate` with backup and re-chained log | Done (FEAT-0014) |
 | Private state: own git repository, age-encrypted backup, verified restore | Done (FEAT-0015) |
+| Insights (renamed from lessons), reserved core names, walls between teams | Next |
+| Parent links and `children_in`; index and ledger by parent | Then |
+| Signed identity for MCP calls | With the MCP server |
+
+The full order, and why, is in `docs/reviews/courseforge-fit.md` §9.
 
 ---
 

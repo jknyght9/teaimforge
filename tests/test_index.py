@@ -97,7 +97,7 @@ def test_filters(items: Items, index: Index) -> None:
     assert "WID-0005" not in [i.id for i in index.items(open_only=True)]
     assert len(index.items(open_only=True)) == 12
     assert index.items(type_name="widget", state="NEW") == []
-    assert index.items(epic="EPIC-0001") == []
+    assert index.items(where={"epic": "EPIC-0001"}) == []
     require_type(index.domain, "widget")
     with pytest.raises(ForgeError) as err:
         require_type(index.domain, "sprocket")

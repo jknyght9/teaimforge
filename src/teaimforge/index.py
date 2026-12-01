@@ -154,25 +154,29 @@ class Index:
         *,
         type_name: str | None = None,
         state: str | None = None,
-        epic: str | None = None,
+        where: Mapping[str, str] | None = None,
         open_only: bool = False,
     ) -> list[Item]:
-        """Items in ID order, filtered. ``open_only`` keeps items a workflow still works on."""
+        """Items in ID order, filtered.
+
+        ``where`` keeps items whose front-matter fields equal the given values;
+        ``open_only`` keeps items a workflow still works on.
+        """
         self.ensure()
         sql = (
             "SELECT id, type, title, state, path, created, assignee, fields, archive_sha256"
             " FROM items"
         )
-        where: list[str] = []
+        clauses: list[str] = []
         args: list[Any] = []
         if type_name is not None:
-            where.append("type = ?")
+            clauses.append("type = ?")
             args.append(type_name)
         if state is not None:
-            where.append("state = ?")
+            clauses.append("state = ?")
             args.append(state)
-        if where:
-            sql += " WHERE " + " AND ".join(where)
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY prefix, number"
         with closing(sqlite3.connect(f"file:{self.layout.index}?mode=ro", uri=True)) as db:
             rows = db.execute(sql, args).fetchall()
@@ -190,8 +194,8 @@ class Index:
             )
             for row in rows
         ]
-        if epic is not None:
-            found = [i for i in found if i.fields.get("epic") == epic]
+        for name, value in (where or {}).items():
+            found = [i for i in found if i.fields.get(name) == value]
         if open_only:
             found = [i for i in found if self._is_open(i)]
         return found

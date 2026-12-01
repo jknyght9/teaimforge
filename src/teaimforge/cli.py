@@ -1,0 +1,810 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The command line every team shares.
+
+A team builds one :class:`App` from its ``Domain`` and gets every generic
+command: ``init``, ``new``, ``move``, ``rename``, ``assign``, ``show``, ``list``,
+``ledger``, ``reindex``, ``archive``, ``verify``, ``migrate``, ``backup``,
+``restore``, and the ``gate``, ``finding``, ``lesson``, ``msg`` and ``hook``
+groups. A team adds to it through a few hooks rather than copying it:
+
+- ``new_options`` and ``new_fields``: extra options on ``new`` and the rule that
+  turns them into the new item's front-matter;
+- ``list_filters``: front-matter fields ``list`` can filter on (``--NAME VALUE``);
+- ``show_fields``: front-matter fields ``show`` prints when set;
+- ``commands``: commands of the team's own, or a replacement for a core one.
+
+Every write runs under a pinned identity, resolved before anything else;
+commands that write nothing run without one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any, NoReturn
+
+from .archive import Archiver
+from .backup import Backups
+from .config import init_project, load_config
+from .domain import Domain
+from .errors import ExitCode, ForgeError
+from .events import EventStore
+from .findings import RESOLUTIONS, Findings
+from .gates import CHANNELS, Gate, Gates
+from .identity import Identity, resolve, run_hook
+from .index import Index, require_type
+from .items import Item, Items
+from .ledger import Ledger
+from .lessons import Lessons
+from .messages import KINDS as MSG_KINDS
+from .messages import PRIORITIES as MSG_PRIORITIES
+from .messages import STATES as MSG_STATES
+from .messages import Messages
+from .migrate import Migrator, Plan
+from .output import Output
+from .paths import Layout, find_root
+from .views import describe_item
+from .walls import lane_guard_hook
+
+Builder = Callable[[argparse.ArgumentParser], None]
+NewFields = Callable[[argparse.Namespace, Items, Identity], dict[str, Any]]
+_DASH = " — "
+
+#: Commands that run without a pinned identity: they write no events.
+NO_IDENTITY = frozenset(
+    {"init", "verify", "show", "list", "gate list", "hook identity", "hook lane-guard"}
+)
+#: Commands that write nothing when given ``--check``.
+CHECK_ONLY = frozenset({"ledger", "migrate"})
+
+
+class _Parser(argparse.ArgumentParser):
+    """An argparse parser that raises instead of printing and exiting with 2."""
+
+    def error(self, message: str) -> NoReturn:
+        raise ForgeError(ExitCode.USAGE, "usage", message)
+
+
+@dataclass(frozen=True)
+class Context:
+    """What a command handler gets: the app, its arguments, output and pinned identity."""
+
+    app: App
+    args: argparse.Namespace
+    out: Output
+    identity: Identity | None = None
+
+    @property
+    def domain(self) -> Domain:
+        return self.app.domain
+
+    def who(self) -> Identity:
+        """The pinned identity; an internal error if the command was not given one."""
+        if self.identity is None:
+            raise ForgeError(ExitCode.INTERNAL, "no_identity", f"{self.args.command_name} wrote")
+        return self.identity
+
+    def emit(
+        self,
+        store: EventStore,
+        event_type: str,
+        data: Mapping[str, Any] | None = None,
+        *,
+        item: str | None = None,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        """Append an event as the pinned identity. There is no way to name another actor."""
+        who = self.who()
+        return store.append(
+            event_type, actor=who.role, session=who.session, data=data, item=item, title=title
+        )
+
+    def root(self) -> Path | None:
+        root = getattr(self.args, "root", None)
+        return Path(root) if root else None
+
+    def layout(self) -> tuple[Layout, Mapping[str, Any]]:
+        """The project's layout and validated config."""
+        layout = find_root(self.domain, explicit=self.root())
+        return layout, load_config(layout, self.domain).data
+
+    def items(self) -> Items:
+        layout, config = self.layout()
+        return Items(layout, self.domain, self.identity, config)
+
+
+Handler = Callable[[Context], None]
+
+
+@dataclass(frozen=True)
+class Command:
+    """One command as typed (``"gate rule"``), its arguments and its handler."""
+
+    name: str
+    help: str
+    run: Handler
+    build: Builder | None = None
+    group_help: str = ""  # for the first command of a new group
+    writes: bool = True  # False: runs without a pinned identity and writes no events
+
+
+def _no_args(_: argparse.ArgumentParser) -> None:
+    """Command takes no arguments."""
+
+
+def _id(p: argparse.ArgumentParser, name: str = "id", help_text: str = "item ID") -> None:
+    p.add_argument(name, metavar=name.upper(), help=help_text)
+
+
+class App:
+    """A team's command line: the core commands plus the team's hooks."""
+
+    def __init__(  # noqa: PLR0913 - each hook is optional and named
+        self,
+        domain: Domain,
+        *,
+        version: str,
+        description: str,
+        new_options: Builder | None = None,
+        new_fields: NewFields | None = None,
+        list_filters: Sequence[str] = (),
+        show_fields: Sequence[str] = (),
+        commands: Sequence[Command] = (),
+    ) -> None:
+        self.domain = domain
+        self.version = version
+        self.description = description
+        self.new_options = new_options
+        self.new_fields = new_fields
+        self.list_filters = tuple(list_filters)
+        self.show_fields = tuple(show_fields)
+        unknown = sorted(set(self.list_filters) - set(domain.item_schema))
+        if unknown:
+            raise ValueError(f"list_filters: not item fields: {', '.join(unknown)}")
+        self.commands: dict[str, Command] = {c.name: c for c in _core_commands(self)}
+        self.commands.update({c.name: c for c in commands})
+        self.handlers: dict[str, Handler] = {name: c.run for name, c in self.commands.items()}
+
+    @property
+    def prog(self) -> str:
+        return self.domain.name
+
+    def command_names(self) -> list[str]:
+        return list(self.commands)
+
+    def needs_identity(self, args: argparse.Namespace) -> bool:
+        """Whether a parsed command must run under a pinned role."""
+        if args.command_name in CHECK_ONLY:
+            return not args.check
+        command = self.commands.get(args.command_name)
+        return command.writes if command else True
+
+    def _global_options(self) -> _Parser:
+        """Options accepted both before and after the command name."""
+        common = _Parser(add_help=False, argument_default=argparse.SUPPRESS)
+        common.add_argument("--json", action="store_true", help="one JSON document on stdout")
+        common.add_argument(
+            "--root",
+            metavar="PATH",
+            help=f"repository root (default: nearest {self.domain.state_dir}/)",
+        )
+        common.add_argument("--quiet", action="store_true", help="errors only")
+        return common
+
+    def build_parser(self) -> argparse.ArgumentParser:
+        common = self._global_options()
+        parser = _Parser(
+            prog=self.prog,
+            description=self.description,
+            epilog="commands:\n" + "\n".join(f"  {name}" for name in self.commands),
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+            parents=[common],
+        )
+        parser.add_argument("--version", action="version", version=f"{self.prog} {self.version}")
+        sub = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
+        groups: dict[str, Any] = {}
+        for name, command in self.commands.items():
+            head, _, tail = name.partition(" ")
+            if tail:
+                if head not in groups:
+                    g = sub.add_parser(head, help=command.group_help, parents=[common])
+                    groups[head] = g.add_subparsers(
+                        dest="subcommand", metavar="SUBCOMMAND", required=True
+                    )
+                p = groups[head].add_parser(tail, help=command.help, parents=[common])
+            else:
+                p = sub.add_parser(name, help=command.help, parents=[common])
+            (command.build or _no_args)(p)
+            p.set_defaults(command_name=name)
+        return parser
+
+    def run(self, args: argparse.Namespace, out: Output) -> None:
+        """Dispatch a parsed command: pin identity first, so a refusal comes before anything."""
+        identity = resolve(self.domain) if self.needs_identity(args) else None
+        handler = self.handlers.get(args.command_name)
+        if handler is None:
+            raise ForgeError(
+                ExitCode.INTERNAL,
+                "not_implemented",
+                f"'{args.command_name}' is not implemented in this release",
+            )
+        handler(Context(self, args, out, identity))
+
+    def main(self, argv: Sequence[str] | None = None) -> int:
+        """Entry point. Returns the process exit code."""
+        arguments = list(sys.argv[1:] if argv is None else argv)
+        out = Output(prog=self.prog, json_mode="--json" in arguments)
+        try:
+            args = self.build_parser().parse_args(arguments)
+            out = Output(
+                prog=self.prog,
+                json_mode=getattr(args, "json", False),
+                quiet=getattr(args, "quiet", False),
+            )
+            self.run(args, out)
+        except ForgeError as err:
+            out.error(err)
+            return int(err.code)
+        except Exception as exc:  # last resort: never show a traceback by default
+            if os.environ.get(self.domain.env("DEBUG")) == "1":
+                raise
+            detail = f"{type(exc).__name__}: {exc}"
+            out.error(ForgeError(ExitCode.INTERNAL, "internal_error", detail))
+            return int(ExitCode.INTERNAL)
+        return int(ExitCode.OK)
+
+
+# ------------------------------------------------------------------ builders
+
+
+@dataclass(frozen=True)
+class _Builders:
+    """Argument builders that need the app (its domain and hooks)."""
+
+    app: App
+    _types: tuple[str, ...] = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_types", tuple(t.name for t in self.app.domain.item_types))
+
+    def init(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("--project", metavar="NAME", help="project name (default: the folder name)")
+
+    def new(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("type", choices=self._types, help="item type")
+        p.add_argument("title", help="short title, 1-80 characters")
+        if self.app.new_options:
+            self.app.new_options(p)
+
+    def move(self, p: argparse.ArgumentParser) -> None:
+        _id(p)
+        p.add_argument("state", metavar="STATE", help="target state")
+        p.add_argument("--note")
+
+    def rename(self, p: argparse.ArgumentParser) -> None:
+        _id(p)
+        p.add_argument("title", help="new title")
+
+    def assign(self, p: argparse.ArgumentParser) -> None:
+        _id(p)
+        p.add_argument("role", help="role name")
+        p.add_argument("--task")
+
+    def list(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("--type", choices=self._types)
+        p.add_argument("--state", metavar="STATE")
+        for name in self.app.list_filters:
+            p.add_argument(f"--{name.replace('_', '-')}", dest=f"where_{name}", metavar="VALUE")
+        p.add_argument("--open", action="store_true", help="only items still being worked on")
+
+    def check(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("--check", action="store_true", help="report only; change nothing")
+
+    def gate_open(self, p: argparse.ArgumentParser) -> None:
+        kinds = tuple(k.name for k in self.app.domain.gate_kinds)
+        p.add_argument("kind", choices=kinds, metavar="KIND", help="gate kind")
+        p.add_argument("id", nargs="?", metavar="ID", help="item ID; omit for a project gate")
+        p.add_argument("--summary", required=True, help="what is being decided, 1-200 characters")
+        p.add_argument("--option", action="append", default=[], help="an answer offered")
+
+    def gate_rule(self, p: argparse.ArgumentParser) -> None:
+        _id(p, "gate", "gate ID, e.g. WID-0001:REVIEW:1")
+        p.add_argument("ruling", metavar="RULING", help="one of the gate kind's rulings")
+        targets = sorted({t for k in self.app.domain.gate_kinds for t in k.revise_targets})
+        p.add_argument("--target", choices=targets or None, help="where a revise ruling sends it")
+        p.add_argument("--note", help="required by some rulings")
+        p.add_argument(
+            "--review-by", metavar="YYYY-MM-DD", help="when an accepted risk is reviewed"
+        )
+        p.add_argument("--party", help="who a risk is shared with or transferred to")
+        p.add_argument("--channel", choices=CHANNELS, help="where the ruling was made")
+
+    def gate_list(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("--open", action="store_true", help="only gates awaiting a ruling")
+        p.add_argument("--item", metavar="ID", help="only gates on this item")
+
+    def finding_add(self, p: argparse.ArgumentParser) -> None:
+        _id(p)
+        p.add_argument("summary")
+        p.add_argument("--severity", choices=self.app.domain.severities, required=True)
+        p.add_argument("--rule", metavar="RULE-ID")
+        p.add_argument("--at", metavar="PATH:LINE")
+
+    def finding_resolve(self, p: argparse.ArgumentParser) -> None:
+        _id(p, "finding", "finding ID")
+        p.add_argument("--how", choices=RESOLUTIONS, required=True)
+
+    def lesson_add(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("summary")
+        p.add_argument("--from", dest="from_item", metavar="ID")
+        p.add_argument("--tag", action="append", default=[])
+
+    def msg_send(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("body", help="the message, at most 8 KiB; put larger content in a file")
+        p.add_argument("--from", dest="sender", required=True, metavar="ROLE", help="who said it")
+        p.add_argument("--to", required=True, metavar="ROLE", help="who it is for")
+        p.add_argument("--kind", choices=MSG_KINDS, required=True)
+        p.add_argument("--priority", choices=MSG_PRIORITIES, default="normal")
+        p.add_argument("--reply-to", metavar="MSG-ID")
+
+    def msg_state(self, p: argparse.ArgumentParser) -> None:
+        _id(p, "msg", "message ID")
+        p.add_argument("state", choices=MSG_STATES)
+        p.add_argument("--until", metavar="TIMESTAMP", help="required with snoozed")
+
+    def backup(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--to", metavar="DIR", help="folder outside the project (default: backup.dir)"
+        )
+        p.add_argument(
+            "--recipient",
+            action="append",
+            default=[],
+            metavar="KEY",
+            help="age or SSH public key that can decrypt it; repeatable "
+            "(default: backup.recipients)",
+        )
+
+    def restore(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("archive", metavar="ARCHIVE")
+        p.add_argument("--identity", required=True, metavar="FILE", help="age identity file")
+
+
+def _core_commands(app: App) -> list[Command]:
+    b = _Builders(app)
+    state = app.domain.state_dir
+    commands = [
+        Command("init", f"create {state}/ for this repository", _cmd_init, b.init),
+        Command("new", "create an item", _cmd_new, b.new),
+        Command("move", "move an item to another state", _cmd_move, b.move),
+        Command("rename", "rename an item", _cmd_rename, b.rename),
+        Command("assign", "assign an item to a role", _cmd_assign, b.assign),
+        Command("show", "show an item, its state, gates, findings and history", _cmd_show, _id),
+        Command("list", "list items in ID order", _cmd_list, b.list),
+        Command("ledger", "regenerate LEDGER.md", _cmd_ledger, b.check),
+        Command("reindex", "rebuild the index from the event log", _cmd_reindex),
+        Command("archive", "roll up a closed item", _cmd_archive, _id),
+        Command("verify", "check the event log's hash chain", _cmd_verify),
+        Command("migrate", "upgrade schema versions", _cmd_migrate, b.check),
+        Command("backup", f"write an encrypted archive of {state}/", _cmd_backup, b.backup),
+        Command("restore", "restore an archive and verify it", _cmd_restore, b.restore),
+        Command(
+            "gate open",
+            "open a gate on an item or the project",
+            _cmd_gate_open,
+            b.gate_open,
+            "open, rule and list gates",
+        ),
+        Command("gate rule", "rule on a gate (operator only)", _cmd_gate_rule, b.gate_rule),
+        Command("gate list", "list gates", _cmd_gate_list, b.gate_list),
+        Command(
+            "finding add",
+            "add a finding to an item",
+            _cmd_finding_add,
+            b.finding_add,
+            "record and resolve findings",
+        ),
+        Command("finding resolve", "resolve a finding", _cmd_finding_resolve, b.finding_resolve),
+        Command("msg send", "send a message", _cmd_msg_send, b.msg_send, "relay messages"),
+        Command("msg state", "record a message state change", _cmd_msg_state, b.msg_state),
+        Command("lesson add", "add a lesson", _cmd_lesson_add, b.lesson_add, "record lessons"),
+        Command(
+            "hook identity",
+            "PreToolUse: pin the caller's role",
+            _cmd_hook_identity,
+            group_help="Claude Code hook entry points (read hook input on stdin)",
+        ),
+        Command(
+            "hook lane-guard", "PreToolUse: deny reads and writes behind a wall", _cmd_hook_lane
+        ),
+    ]
+    return [replace(c, writes=c.name not in NO_IDENTITY) for c in commands]
+
+
+# ------------------------------------------------------------------ handlers
+
+
+def _where(items: Items, item: Item) -> str:
+    """``ID — title — path``."""
+    path = items.file(item).relative_to(items.layout.root)
+    return f"{item.label()}{_DASH}{path}"
+
+
+def _cmd_init(ctx: Context) -> None:
+    domain = ctx.domain
+    layout = init_project(ctx.root() or Path.cwd(), domain, ctx.args.project)
+    repo = (layout.state / ".git").is_dir()
+    history = (
+        "It is a git repository of its own."
+        if repo
+        else "WARNING: git was not found, so it has no history; install git and run `git init` "
+        f"in {domain.state_dir}/."
+    )
+    ctx.out.result(
+        {"ok": True, "root": str(layout.root), "state": str(layout.state), "git": repo},
+        f"Initialized {domain.state_dir}/ in {layout.root}. It is private: "
+        f"{domain.state_dir}/ is in .gitignore and is never committed. {history}",
+    )
+
+
+def _cmd_verify(ctx: Context) -> None:
+    layout, _ = ctx.layout()
+    result = EventStore(layout, ctx.domain).verify()
+    if not result.ok:
+        raise ForgeError(
+            ExitCode.DATA,
+            "chain_broken",
+            f"{layout.events} line {result.line}: {result.reason} "
+            f"({result.events} events before it are intact)",
+        )
+    noun = "event" if result.events == 1 else "events"
+    ctx.out.result(
+        {"ok": True, "events": result.events},
+        f"Event log intact: {result.events} {noun}, hash chain verified.",
+    )
+
+
+def _cmd_new(ctx: Context) -> None:
+    items = ctx.items()
+    hook = ctx.app.new_fields
+    fields = hook(ctx.args, items, ctx.who()) if hook else {}
+    item = items.create(ctx.args.type, ctx.args.title, fields)
+    ctx.out.result(item.as_dict(), f"Created {_where(items, item)}")
+
+
+def _cmd_rename(ctx: Context) -> None:
+    item, old = ctx.items().rename(ctx.args.id, ctx.args.title)
+    if old == item.title:
+        ctx.out.result(item.as_dict(), f"Unchanged: {item.label()}")
+    else:
+        ctx.out.result(item.as_dict(), f"Renamed {item.label()} (was: {old})")
+
+
+def _cmd_move(ctx: Context) -> None:
+    item, old = ctx.items().move(ctx.args.id, ctx.args.state, ctx.args.note)
+    ctx.out.result({**item.as_dict(), "from": old}, f"Moved {item.label()}: {old} → {item.state}")
+
+
+def _cmd_assign(ctx: Context) -> None:
+    item = ctx.items().assign(ctx.args.id, ctx.args.role, ctx.args.task)
+    ctx.out.result(item.as_dict(), f"Assigned {item.label()} to {item.assignee}")
+
+
+def _cmd_archive(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    done = Archiver(layout, ctx.domain, ctx.who(), config).archive(ctx.args.id)
+    rollup = (layout.state / done.item.path).relative_to(layout.root)
+    removed = f"{ctx.domain.state_dir}/{done.removed}"
+    if done.finished:
+        message = f"Finished archiving {done.item.label()}: removed {removed}, kept {rollup}"
+    else:
+        count = len(done.files)
+        noun = "file" if count == 1 else "files"
+        message = (
+            f"Archived {done.item.label()} ({done.previous_state}) → {rollup}; "
+            f"{count} {noun} rolled up, {removed} removed"
+        )
+    ctx.out.result(done.as_dict(), message)
+
+
+def _gates(ctx: Context) -> Gates:
+    layout, config = ctx.layout()
+    return Gates(layout, ctx.domain, ctx.identity, config)
+
+
+def _gate_line(gate: Gate, titles: Mapping[str, str]) -> str:
+    """``GATE-ID — summary — on ID — title — status``; desk-only is marked."""
+    on = f"{_DASH}on {gate.item}{_DASH}{titles.get(gate.item, '?')}" if gate.item else ""
+    desk = " (desk-only)" if gate.desk_only else ""
+    return f"{gate.id}{_DASH}{gate.summary}{on}{_DASH}{gate.status()}{desk}"
+
+
+def _titles(ctx: Context, gates: Gates) -> dict[str, str]:
+    return {i.id: i.title for i in Items(gates.layout, ctx.domain).all().values()}
+
+
+def _cmd_gate_open(ctx: Context) -> None:
+    gates = _gates(ctx)
+    gate = gates.open(ctx.args.kind, ctx.args.id, ctx.args.summary, ctx.args.option)
+    ctx.out.result(gate.as_dict(), f"Opened {_gate_line(gate, _titles(ctx, gates))}")
+
+
+def _cmd_gate_rule(ctx: Context) -> None:
+    gates = _gates(ctx)
+    who = ctx.who()
+    channel = ctx.args.channel or ("tui" if who.session == "tui" else "console")
+    gate = gates.rule(
+        ctx.args.gate,
+        ctx.args.ruling,
+        channel=channel,
+        target=ctx.args.target,
+        note=ctx.args.note,
+        review_by=ctx.args.review_by,
+        party=ctx.args.party,
+    )
+    ctx.out.result(gate.as_dict(), f"Ruled {_gate_line(gate, _titles(ctx, gates))}")
+
+
+def _cmd_gate_list(ctx: Context) -> None:
+    gates = _gates(ctx)
+    found = [
+        g
+        for g in gates.all().values()
+        if (not ctx.args.open or g.is_open) and (ctx.args.item is None or g.item == ctx.args.item)
+    ]
+    titles = _titles(ctx, gates)
+    lines = [_gate_line(g, titles) for g in found] or ["No gates."]
+    ctx.out.result({"gates": [g.as_dict() for g in found]}, "\n".join(lines))
+
+
+def _cmd_finding_add(ctx: Context) -> None:
+    layout, _ = ctx.layout()
+    found = Findings(layout, ctx.domain, ctx.identity).add(
+        ctx.args.id, ctx.args.severity, ctx.args.summary, rule=ctx.args.rule, at=ctx.args.at
+    )
+    where = f" at {found.at}" if found.at else ""
+    ctx.out.result(
+        found.as_dict(), f"Raised {found.id}{_DASH}{found.severity}{_DASH}{found.summary}{where}"
+    )
+
+
+def _cmd_finding_resolve(ctx: Context) -> None:
+    layout, _ = ctx.layout()
+    found = Findings(layout, ctx.domain, ctx.identity).resolve(ctx.args.finding, ctx.args.how)
+    ctx.out.result(
+        found.as_dict(), f"Resolved {found.id}{_DASH}{found.summary}{_DASH}{found.status()}"
+    )
+
+
+def _cmd_lesson_add(ctx: Context) -> None:
+    layout, _ = ctx.layout()
+    lesson = Lessons(layout, ctx.domain, ctx.identity).add(
+        ctx.args.summary, from_item=ctx.args.from_item, tags=ctx.args.tag
+    )
+    ctx.out.result(lesson.as_dict(), f"Recorded {lesson.label()}")
+
+
+def _cmd_msg_send(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    message = Messages(layout, ctx.domain, ctx.identity, config).send(
+        ctx.args.sender,
+        ctx.args.to,
+        ctx.args.kind,
+        ctx.args.body,
+        priority=ctx.args.priority,
+        reply_to=ctx.args.reply_to,
+    )
+    ctx.out.result(message.as_dict(), f"Relayed {message.label()}{_DASH}{message.outcome}")
+
+
+def _cmd_msg_state(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    message = Messages(layout, ctx.domain, ctx.identity, config).set_state(
+        ctx.args.msg, ctx.args.state, until=ctx.args.until
+    )
+    until = f" until {message.until}" if message.until else ""
+    ctx.out.result(message.as_dict(), f"{message.label()}{_DASH}{message.state}{until}")
+
+
+def _show_lesson(ctx: Context, layout: Layout) -> None:
+    lesson = Lessons(layout, ctx.domain).all().get(ctx.args.id)
+    if lesson is None:
+        raise ForgeError(ExitCode.NOT_FOUND, "lesson_not_found", f"no lesson {ctx.args.id}")
+    tags = f" [{', '.join(lesson.tags)}]" if lesson.tags else ""
+    source = f"{_DASH}from {lesson.from_item}" if lesson.from_item else ""
+    ctx.out.result(lesson.as_dict(), f"{lesson.label()}{tags}{source}")
+
+
+def _cmd_show(ctx: Context) -> None:
+    layout, _ = ctx.layout()
+    if ctx.args.id.startswith("LESSON-"):
+        _show_lesson(ctx, layout)
+        return
+    view = describe_item(list(EventStore(layout, ctx.domain).events()), ctx.domain, ctx.args.id)
+    item = view.item
+    path = (layout.state / item.path).relative_to(layout.root)
+    facts = [item.type, item.state]
+    facts += [
+        f"{name} {item.fields[name]}" for name in ctx.app.show_fields if item.fields.get(name)
+    ]
+    if item.assignee:
+        facts.append(f"assigned {item.assignee}")
+    lines = [f"{item.label()}{_DASH}{path}", "  " + " · ".join(facts)]
+    sections = (
+        ("Gates", [f"{g.id}{_DASH}{g.summary}{_DASH}{g.status()}" for g in view.gates]),
+        (
+            "Findings",
+            [
+                f"{f.id}{_DASH}{f.severity}{_DASH}{f.summary}{_DASH}{f.status()}"
+                for f in view.findings
+            ],
+        ),
+        ("Lessons", [x.label() for x in view.lessons]),
+        (
+            "History",
+            [
+                f"{h['ts'][:16].replace('T', ' ')} {h['actor']}: {h['from']} → {h['to']}"
+                for h in view.history
+            ],
+        ),
+    )
+    for title, rows in sections:
+        if rows:
+            lines.append(f"{title}:")
+            lines.extend(f"  {row}" for row in rows)
+    ctx.out.result(view.as_dict(), "\n".join(lines))
+
+
+def _cmd_list(ctx: Context) -> None:
+    layout, _ = ctx.layout()
+    require_type(ctx.domain, ctx.args.type)
+    where = {
+        name: value
+        for name in ctx.app.list_filters
+        if (value := getattr(ctx.args, f"where_{name}", None)) is not None
+    }
+    found = Index(layout, ctx.domain).items(
+        type_name=ctx.args.type, state=ctx.args.state, where=where, open_only=ctx.args.open
+    )
+    lines = [_DASH.join((i.id, i.title, i.state, i.type)) for i in found] or ["No items."]
+    ctx.out.result({"items": [i.as_dict() for i in found]}, "\n".join(lines))
+
+
+def _cmd_reindex(ctx: Context) -> None:
+    layout, _ = ctx.layout()
+    index = Index(layout, ctx.domain)
+    repair = index.reindex()
+    count = len(index.items())
+    lines = [f"Rebuilt the index: {count} items."]
+    if repair.states_fixed:
+        lines.append(f"Front-matter corrected from the log: {', '.join(repair.states_fixed)}")
+    if repair.files_recreated:
+        lines.append(f"Item files recreated from the log: {', '.join(repair.files_recreated)}")
+    if repair.archives_damaged:
+        # A rollup is the only copy of a closed item's files: never rebuilt, always loud.
+        raise ForgeError(
+            ExitCode.DATA,
+            "archive_damaged",
+            "missing or not matching the log: "
+            + ", ".join(f"{ctx.domain.state_dir}/archive/{i}.md" for i in repair.archives_damaged)
+            + "; restore them from a backup",
+        )
+    doc = {
+        "items": count,
+        "states_fixed": list(repair.states_fixed),
+        "files_recreated": list(repair.files_recreated),
+        "archives_damaged": [],
+    }
+    ctx.out.result(doc, "\n".join(lines))
+
+
+def _cmd_ledger(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    domain = ctx.domain
+    ledger = Ledger(layout, domain, str(config["project"]))
+    events = list(EventStore(layout, domain).events())
+    names = [f"{domain.state_dir}/{name}" for name in ledger.paths()]
+    if ctx.args.check:
+        stale = ledger.stale(events)
+        if stale:
+            raise ForgeError(
+                ExitCode.REFUSED,
+                "ledger_stale",
+                f"out of date: {', '.join(stale)}; run `{domain.name} ledger`",
+            )
+        ctx.out.result({"stale": []}, f"Current: {', '.join(names)}")
+        return
+    changed = ledger.write(events)
+    message = f"Wrote {', '.join(changed)}" if changed else f"Already current: {', '.join(names)}"
+    ctx.out.result({"changed": changed}, message)
+
+
+def _cmd_backup(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    domain = ctx.domain
+    settings = config["backup"]
+    to = ctx.args.to or settings["dir"]
+    if not to:
+        raise ForgeError(
+            ExitCode.USAGE,
+            "no_backup_dir",
+            "name a folder outside the project: --to DIR, or backup.dir in config.yaml",
+        )
+    recipients = ctx.args.recipient or list(settings["recipients"])
+    made = Backups(layout, domain, ctx.who()).create(Path(to), recipients, str(config["project"]))
+    noun = "recipient" if made.recipients == 1 else "recipients"
+    message = (
+        f"Backed up {domain.state_dir}/ ({made.events} events, {made.files} files) "
+        f"→ {made.path}, encrypted to {made.recipients} {noun}"
+    )
+    if not made.chain_ok:
+        message += f"\nWARNING: the event log's hash chain is broken; run `{domain.name} verify`"
+    ctx.out.result(made.as_dict(), message)
+
+
+def _cmd_restore(ctx: Context) -> None:
+    domain = ctx.domain
+    layout = Layout.at(ctx.root() or Path.cwd(), domain)
+    done = Backups(layout, domain, ctx.who()).restore(
+        Path(ctx.args.archive), Path(ctx.args.identity)
+    )
+    ctx.out.result(
+        done.as_dict(),
+        f"Restored {domain.state_dir}/ from {done.archive.name} (made {done.created}): "
+        f"{done.events} events and {done.files} files verified",
+    )
+
+
+def describe_plan(plan: Plan) -> str:
+    """``3 events, 2 item files (WID-0001, WID-0002), config.yaml``."""
+    parts = []
+    if plan.events:
+        parts.append(f"{plan.events} event{'s' if plan.events != 1 else ''}")
+    if plan.items:
+        ids = ", ".join(i for i, _ in plan.items)
+        parts.append(f"{len(plan.items)} item file{'s' if len(plan.items) != 1 else ''} ({ids})")
+    if plan.config:
+        parts.append("config.yaml")
+    return ", ".join(parts)
+
+
+def _cmd_migrate(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    domain = ctx.domain
+    migrator = Migrator(layout, domain, ctx.identity, config)
+    if ctx.args.check:
+        plan = migrator.plan()
+        if not plan.empty:
+            raise ForgeError(
+                ExitCode.REFUSED,
+                "migration_needed",
+                f"older than this release: {describe_plan(plan)}; "
+                f"run `{domain.name} migrate` as the operator",
+            )
+        ctx.out.result(plan.as_dict(), "Nothing to migrate: every record is current")
+        return
+    done = migrator.run()
+    if done.backup is None:
+        ctx.out.result(done.as_dict(), "Nothing to migrate: every record is current")
+        return
+    ctx.out.result(
+        done.as_dict(),
+        f"Migrated {describe_plan(done.plan)}. Originals are in {domain.state_dir}/{done.backup}/",
+    )
+
+
+def _cmd_hook_identity(ctx: Context) -> None:
+    # Hook output is Claude Code's format, not ours: print it as-is, or nothing.
+    response = run_hook(ctx.domain, sys.stdin.read())
+    if response:
+        sys.stdout.write(response + "\n")
+
+
+def _cmd_hook_lane(ctx: Context) -> None:
+    response = run_hook(ctx.domain, sys.stdin.read(), lane_guard_hook)
+    if response:
+        sys.stdout.write(response + "\n")
