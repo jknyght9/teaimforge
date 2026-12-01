@@ -155,12 +155,14 @@ class Index:
         type_name: str | None = None,
         state: str | None = None,
         where: Mapping[str, str] | None = None,
+        parent: str | None = None,
         open_only: bool = False,
     ) -> list[Item]:
         """Items in ID order, filtered.
 
         ``where`` keeps items whose front-matter fields equal the given values;
-        ``open_only`` keeps items a workflow still works on.
+        ``parent`` keeps the children of one item; ``open_only`` keeps items a
+        workflow still works on.
         """
         self.ensure()
         sql = (
@@ -196,6 +198,8 @@ class Index:
         ]
         for name, value in (where or {}).items():
             found = [i for i in found if i.fields.get(name) == value]
+        if parent is not None:
+            found = [i for i in found if self.domain.parent_id(i.type, i.fields) == parent]
         if open_only:
             found = [i for i in found if self._is_open(i)]
         return found

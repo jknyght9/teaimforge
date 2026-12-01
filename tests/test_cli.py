@@ -435,3 +435,28 @@ def test_hooks(
     assert text(app, capsys, "hook", "lane-guard")[1] == ""
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({**hook, "tool_name": "Glob"})))
     assert text(app, capsys, "hook", "identity")[1] == ""
+
+
+def test_parents_on_the_command_line(
+    domain: Domain, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def boxed(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--box")
+
+    app = App(
+        domain,
+        version="1",
+        description="x",
+        new_options=boxed,
+        new_fields=lambda args, _, __: {"box": args.box},
+    )
+    run(app, capsys, "new", "gizmo", "Box")
+    run(app, capsys, "new", "widget", "In it", "--box", "GIZ-0001")
+    run(app, capsys, "new", "widget", "Loose")
+    assert text(app, capsys, "list", "--parent", "GIZ-0001")[1] == (
+        "WID-0001 — In it — INTAKE — widget\n"
+    )
+    shown = text(app, capsys, "show", "GIZ-0001")[1].splitlines()
+    assert shown[-2:] == ["Children:", "  WID-0001 — In it — INTAKE"]
+    code, doc = run(app, capsys, "new", "widget", "Bad", "--box", "WID-0002")
+    assert (code, doc["error"]["reason"]) == (1, "parent_type")

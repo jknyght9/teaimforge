@@ -283,6 +283,32 @@ def _field_in(ctx: CheckContext, arg: str | None) -> Outcome:
     return Outcome(False, f"{name} is {actual if actual is not None else 'not set'}")
 
 
+def _children_in(ctx: CheckContext, arg: str | None) -> Outcome:
+    """Every child is in one of the states; at least one child unless ``?`` ends the list."""
+    from .items import children_of, fold  # noqa: PLC0415 - items imports this module
+
+    text = str(arg)
+    none_ok = text.endswith("?")
+    wanted = set(text.rstrip("?").split(","))
+    children = children_of(ctx.domain, fold(ctx.events, ctx.domain), ctx.item.id)
+    if not children:
+        return Outcome(True) if none_ok else Outcome(False, f"{ctx.item.id} has no children")
+    archived_from = {
+        e["item"]: e["data"].get("from")
+        for e in ctx.events
+        if e["type"] == "state" and "sha256" in e.get("data", {})
+    }
+    behind = [
+        f"{c.id} is {state}"
+        for c in children
+        if (state := archived_from.get(c.id, c.state) if c.archived else c.state) not in wanted
+    ]
+    if behind:
+        more = f" and {len(behind) - 3} more" if len(behind) > 3 else ""
+        return Outcome(False, ", ".join(behind[:3]) + more)
+    return Outcome(True)
+
+
 def _check_gate_kind(arg: str | None, _domain: Any) -> None:
     if arg is None or not _GATE_KIND.match(arg):
         raise ValueError("needs a gate kind, like gate:G1")
@@ -309,6 +335,22 @@ def _check_field_in(arg: str | None, domain: Any) -> None:
         raise ValueError("needs field=value[,value…], like field_in:severity=critical,high")
     if domain is not None and name not in domain.item_schema:
         raise ValueError(f"{name!r} is not a front-matter field")
+
+
+def _check_children_in(arg: str | None, domain: Any) -> None:
+    states = (arg or "").rstrip("?").split(",")
+    if not arg or "" in states or not all(_STATE.match(x) for x in states):
+        raise ValueError(
+            "needs states, like children_in:DONE,ABANDONED (end with ? if none is fine)"
+        )
+    if domain is not None and not domain.parent_fields:
+        raise ValueError("no item type names a parent, so no item has children")
+
+
+def _children_label(arg: str | None) -> str:
+    text = str(arg)
+    label = f"children {' or '.join(text.rstrip('?').split(','))}"
+    return label + (" (if any)" if text.endswith("?") else "")
 
 
 def _revise_label(arg: str | None) -> str:
@@ -338,6 +380,7 @@ BUILTIN_CHECKS: Mapping[str, Check] = {
         lambda a: f"{a} passed (if opened)", _gate_if_opened, _check_gate_kind, is_gate=True
     ),
     "field_in": Check(_field_label, _field_in, _check_field_in),
+    "children_in": Check(_children_label, _children_in, _check_children_in),
 }
 
 

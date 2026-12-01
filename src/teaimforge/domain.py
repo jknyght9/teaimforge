@@ -33,6 +33,24 @@ CORE_ROLES: tuple[str, ...] = (ORCHESTRATOR, OPERATOR)
 
 
 @dataclass(frozen=True)
+class Parent:
+    """How an item type names its parent: the front-matter field and the types allowed.
+
+    ``label`` titles the parent column in the ledger (default: the field name).
+    ``required`` refuses to create the item without one.
+    """
+
+    field: str
+    types: tuple[str, ...]
+    required: bool = False
+    label: str = ""
+
+    @property
+    def title(self) -> str:
+        return self.label or self.field.replace("_", " ").capitalize()
+
+
+@dataclass(frozen=True)
 class ItemType:
     """A kind of work item: its name, ID prefix and where its primary file lives.
 
@@ -46,6 +64,7 @@ class ItemType:
     path: str = "active/{id}/spec.md"
     initial_state: str = "INTAKE"
     body: str = "# {id} \u2014 {title}\n"
+    parent: Parent | None = None
 
     def __post_init__(self) -> None:
         if not _NAME.match(self.name):
@@ -235,6 +254,19 @@ class Domain:
         taken = sorted({*names, *prefixes} & (RESERVED_TYPES | RESERVED_PREFIXES))
         if taken:
             raise ValueError(f"item types use names the core reserves: {', '.join(taken)}")
+        for item_type in self.item_types:
+            parent = item_type.parent
+            if parent is None:
+                continue
+            if parent.field not in self.item_schema:
+                raise ValueError(
+                    f"{item_type.name}: parent field {parent.field!r} is not in item_schema"
+                )
+            unknown = sorted(set(parent.types) - set(names)) if parent.types else ["(none)"]
+            if unknown:
+                raise ValueError(
+                    f"{item_type.name}: parent types not item types: {', '.join(unknown)}"
+                )
         clash = sorted(set(self.item_schema) & set(CORE_FRONT_MATTER))
         if clash:
             raise ValueError(f"item schema redefines core front-matter keys: {', '.join(clash)}")
@@ -406,6 +438,26 @@ class Domain:
     def all_checks(self) -> Mapping[str, Check]:
         """Built-in checks plus the domain's."""
         return {**BUILTIN_CHECKS, **self.checks}
+
+    @property
+    def parent_fields(self) -> tuple[str, ...]:
+        """The front-matter fields that name a parent, in item-type order, without repeats."""
+        return tuple(dict.fromkeys(t.parent.field for t in self.item_types if t.parent))
+
+    @property
+    def parent_title(self) -> str:
+        """The ledger's parent column title: one shared label, or "Parent"."""
+        titles = {t.parent.title for t in self.item_types if t.parent}
+        return titles.pop() if len(titles) == 1 else "Parent"
+
+    def parent_id(self, type_name: str, fields: Mapping[str, Any]) -> str | None:
+        """The parent an item of ``type_name`` with ``fields`` names, if its type has one."""
+        try:
+            parent = self.item_type(type_name).parent
+        except KeyError:
+            return None
+        value = fields.get(parent.field) if parent else None
+        return value if isinstance(value, str) and value else None
 
     def item_type(self, name: str) -> ItemType:
         """The item type called ``name``; ``KeyError`` if there is none."""

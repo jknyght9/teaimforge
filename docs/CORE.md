@@ -139,6 +139,16 @@ The core reserves some names: a domain's item types may not be named
 `insight`, `lesson`, `person` or `message`, nor use the prefixes `INSIGHT`,
 `LESSON`, `PERSON` or `MSG`.
 
+An item type may name a **parent**: the front-matter field that holds the
+parent's ID and the types allowed as parents, as in
+`ItemType("lab", "LAB", parent=Parent("module", ("module",)))`. Creating the
+item checks that the parent exists, is one of those types and is not archived;
+`required=True` refuses an item without one. The core then lists children
+(`list --parent ID`), shows them (`show`), gives the ledger a parent column
+titled by the team, and offers the workflow check `children_in:STATE[,STATE…]`:
+every child is in one of those states (an archived child counts as the state it
+was archived from), and there is at least one child unless the list ends in `?`.
+
 The primary file starts with front-matter: the core keys `schema`, `id`,
 `title`, `type`, `state`, then the domain's `item_schema` fields in order, then
 `created`. Values are written as JSON scalars and lists, which YAML reads, so
@@ -187,6 +197,7 @@ gate is needed.
 | `gate_pending:KIND` | A new `KIND` gate is open and waiting for a ruling |
 | `gate_if_opened:KIND` | No `KIND` gate was opened, or the latest one was accepted |
 | `field_in:name=a,b` | The item's front-matter field is one of the values |
+| `children_in:STATE[,STATE…][?]` | Every child is in one of the states; at least one child unless `?` ends the list |
 
 A domain adds its own (`findings_open`, `pr_merged`, …). `pending_check` marks
 a condition the domain cannot evaluate yet: it always refuses, with reason
@@ -512,7 +523,7 @@ decisions and unreleased work — not as hidden code.
 | Migrations: upgrade on read, `migrate` with backup and re-chained log | Done (FEAT-0014) |
 | Private state: own git repository, age-encrypted backup, verified restore | Done (FEAT-0015) |
 | Insights (renamed from lessons), reserved core names, the team wall | Done (0.17) |
-| Parent links and `children_in`; index and ledger by parent | Next |
+| Parent links and `children_in`; index and ledger by parent | Done (0.18) |
 | Signed identity for MCP calls | With the MCP server |
 
 The full order, and why, is in `docs/reviews/courseforge-fit.md` §9.

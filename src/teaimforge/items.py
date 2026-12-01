@@ -151,6 +151,45 @@ def fold(events: Iterable[Mapping[str, Any]], domain: Domain) -> dict[str, Item]
     return items
 
 
+def check_parent(
+    domain: Domain,
+    item_type: ItemType,
+    values: Mapping[str, Any],
+    events: Iterable[Mapping[str, Any]],
+) -> None:
+    """Refuse a new item whose parent is missing, of the wrong type, or archived."""
+    parent = item_type.parent
+    if parent is None:
+        return
+    parent_id = values.get(parent.field)
+    if not parent_id:
+        if parent.required:
+            raise ForgeError(
+                ExitCode.USAGE,
+                "parent_required",
+                f"{parent.field} is required for {item_type.name} items "
+                f"(of type {' or '.join(parent.types)})",
+            )
+        return
+    parse_id(str(parent_id))
+    found = fold(events, domain).get(str(parent_id))
+    if found is None:
+        raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {parent_id}")
+    if found.type not in parent.types:
+        raise ForgeError(
+            ExitCode.USAGE,
+            "parent_type",
+            f"{found.label()} is of type {found.type}; the {parent.field} of "
+            f"{item_type.name} items must be of type {' or '.join(parent.types)}",
+        )
+    refuse_archived(found)
+
+
+def children_of(domain: Domain, items: Mapping[str, Item], parent_id: str) -> list[Item]:
+    """Items whose parent is ``parent_id``, in ID order."""
+    return [i for _, i in sorted(items.items()) if domain.parent_id(i.type, i.fields) == parent_id]
+
+
 def refuse_archived(item: Item) -> None:
     """REFUSED: an archived item is frozen."""
     if item.archived:
@@ -335,7 +374,9 @@ class Items:
             raise ForgeError(ExitCode.USAGE, "invalid_field", err.detail) from err
         with self.store.transaction() as tx:
             enforce_item_write(tx, self.domain, who, item_type.name, f"new {item_type.name}")
-            item_id = next_id(tx.events(), item_type.prefix)
+            events = list(tx.events())
+            check_parent(self.domain, item_type, values, events)
+            item_id = next_id(events, item_type.prefix)
             path = item_type.path.format(id=item_id)
             target = self.layout.state / path
             if target.exists():

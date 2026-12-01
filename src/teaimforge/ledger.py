@@ -143,15 +143,17 @@ class Ledger:
             if not rows:
                 lines.append("None.")
                 continue
+            parent = self.domain.parent_title if self.domain.parent_fields else None
+            header = ("ID", "Title", "Type", "State", *((parent,) if parent else ()), "Assigned")
             lines += _table(
-                ("ID", "Title", "Type", "State", "Epic", "Assigned"),
+                header,
                 [
                     (
                         i.id,
                         i.title,
                         i.type,
                         i.state,
-                        i.fields.get("epic") or "",
+                        *((self.domain.parent_id(i.type, i.fields) or "",) if parent else ()),
                         i.assignee or "",
                     )
                     for i in rows

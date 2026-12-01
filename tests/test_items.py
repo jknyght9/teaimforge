@@ -8,6 +8,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -60,13 +61,14 @@ def test_titles() -> None:
 
 
 def test_item_type_rules() -> None:
-    for kwargs in (
+    cases: tuple[dict[str, Any], ...] = (
         {"name": "Widget", "prefix": "WID"},
         {"name": "widget", "prefix": "W1D"},
         {"name": "widget", "prefix": "WID", "path": "active/spec.md"},
         {"name": "widget", "prefix": "WID", "path": "/abs/{id}.md"},
         {"name": "widget", "prefix": "WID", "path": "../{id}.md"},
-    ):
+    )
+    for kwargs in cases:
         with pytest.raises(ValueError, match="item"):
             ItemType(**kwargs)
 
@@ -110,6 +112,7 @@ def test_created_item_file_and_event(items: Items, layout: Layout, store: EventS
         "owner": None,
         "tags": ["ui"],
         "severity": None,
+        "box": None,
         "created": item.created,
     }
     assert body == "\n# WID-0001 — Cleanup UI panel\n"

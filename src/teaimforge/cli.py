@@ -299,6 +299,8 @@ class _Builders:
         p.add_argument("--state", metavar="STATE")
         for name in self.app.list_filters:
             p.add_argument(f"--{name.replace('_', '-')}", dest=f"where_{name}", metavar="VALUE")
+        if self.app.domain.parent_fields:
+            p.add_argument("--parent", metavar="ID", help="only the children of this item")
         p.add_argument("--open", action="store_true", help="only items still being worked on")
 
     def check(self, p: argparse.ArgumentParser) -> None:
@@ -646,6 +648,7 @@ def _cmd_show(ctx: Context) -> None:
             ],
         ),
         ("Insights", [x.label() for x in view.insights]),
+        ("Children", [f"{c.id}{_DASH}{c.title}{_DASH}{c.state}" for c in view.children]),
         (
             "History",
             [
@@ -670,7 +673,11 @@ def _cmd_list(ctx: Context) -> None:
         if (value := getattr(ctx.args, f"where_{name}", None)) is not None
     }
     found = Index(layout, ctx.domain).items(
-        type_name=ctx.args.type, state=ctx.args.state, where=where, open_only=ctx.args.open
+        type_name=ctx.args.type,
+        state=ctx.args.state,
+        where=where,
+        parent=getattr(ctx.args, "parent", None),
+        open_only=ctx.args.open,
     )
     lines = [_DASH.join((i.id, i.title, i.state, i.type)) for i in found] or ["No items."]
     ctx.out.result({"items": [i.as_dict() for i in found]}, "\n".join(lines))

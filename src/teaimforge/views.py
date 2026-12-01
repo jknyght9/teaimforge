@@ -16,7 +16,7 @@ from .errors import ExitCode, ForgeError
 from .findings import Finding, fold_findings
 from .gates import Gate, fold_gates
 from .insights import Insight, fold_insights
-from .items import Item, fold, parse_id
+from .items import Item, children_of, fold, parse_id
 
 
 @dataclass(frozen=True)
@@ -28,6 +28,7 @@ class ItemView:
     findings: tuple[Finding, ...]
     insights: tuple[Insight, ...]
     history: tuple[Mapping[str, Any], ...]  # state changes, oldest first
+    children: tuple[Item, ...] = ()  # items naming this one as their parent
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -36,6 +37,7 @@ class ItemView:
             "findings": [f.as_dict() for f in self.findings],
             "insights": [insight.as_dict() for insight in self.insights],
             "history": [dict(h) for h in self.history],
+            "children": [{"id": c.id, "title": c.title, "state": c.state} for c in self.children],
         }
 
 
@@ -43,7 +45,8 @@ def describe_item(events: Iterable[Mapping[str, Any]], domain: Domain, item_id: 
     """Everything the log says about one item; NOT_FOUND if it has none."""
     parse_id(item_id)
     log = list(events)
-    item = fold(log, domain).get(item_id)
+    items = fold(log, domain)
+    item = items.get(item_id)
     if item is None:
         raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
     history = tuple(
@@ -64,4 +67,5 @@ def describe_item(events: Iterable[Mapping[str, Any]], domain: Domain, item_id: 
         findings=tuple(f for f in fold_findings(log).values() if f.item == item_id),
         insights=tuple(x for x in fold_insights(log).values() if x.from_item == item_id),
         history=history,
+        children=tuple(children_of(domain, items, item_id)),
     )
