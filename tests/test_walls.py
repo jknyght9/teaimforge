@@ -318,3 +318,100 @@ def test_the_team_wall_name_is_the_cores(domain: Domain) -> None:
 
     with pytest.raises(ValueError, match="wall name 'team' is the core's"):
         replace(domain, walls=(Wall("team", ("*",), read=("x",)),))
+
+
+# --- walls about an item's content --------------------------------------------------
+
+CONTENT = Wall(
+    "content",
+    ("verifier",),
+    read=("{field:owner}/**", "{parent.field:owner}/key.md", "{state}/gizmos/{parent}/**"),
+    while_states=("REVIEW",),
+    about=("widget",),
+    reason="the reviewer judges the widget without its source",
+)
+
+
+@pytest.fixture
+def content(domain: Domain) -> Domain:
+    return Domain(**{**domain.__dict__, "walls": (*domain.walls, CONTENT)})
+
+
+def _denied(layout: Layout, domain: Domain, relative: str, role: str = "verifier") -> bool:
+    events = list(Items(layout, domain).store.events())
+    path = layout.root / relative
+    return path_denial(domain, layout, role, action=READ, path=path, events=events) is not None
+
+
+def test_a_wall_can_follow_an_items_fields(layout: Layout, content: Domain) -> None:
+    items = Items(layout, content, OP)
+    gizmo = items.create("gizmo", "Module 2", {"owner": "course/m2"})
+    widget = items.create("widget", "Quiz", {"owner": "course/m2/lessons/", "box": gizmo.id})
+    items.move(widget.id, "BUILD")
+    assert not _denied(layout, content, "course/m2/lessons/l1.md")
+    under_review(layout, content, items.get(widget.id))
+    assert _denied(layout, content, "course/m2/lessons/l1.md")
+    assert _denied(layout, content, "course/m2/key.md")
+    assert _denied(layout, content, f".testforge/gizmos/{gizmo.id}/gizmo.md")
+    assert not _denied(layout, content, "course/m2/other.md")
+    assert not _denied(layout, content, "course/m3/lessons/l1.md")
+    assert not _denied(layout, content, "course/m2/lessons/l1.md", role="developer")
+
+
+def test_a_missing_or_unsafe_value_never_widens_a_wall(layout: Layout, content: Domain) -> None:
+    items = Items(layout, content, OP)
+    for owner in (None, "", "../up", "/etc", "~/x", "a/*", "a//b", "{state}", "a\nb"):
+        widget = items.create("widget", "W", {"owner": owner})
+        items.move(widget.id, "BUILD")
+        under_review(layout, content, items.get(widget.id))
+    for relative in ("up/x", "etc/x", "a/b", "x/y", ".testforge/notes.md"):
+        assert not _denied(layout, content, relative), relative
+
+
+def test_archived_items_raise_no_walls(content: Domain) -> None:
+    from teaimforge.walls import _per_item  # noqa: PLC0415 - private by design
+
+    live = Item("WID-0001", "widget", "W", "REVIEW", "p", "2026-12-01", {"owner": "a"})
+    frozen = Item("WID-0002", "widget", "W", "REVIEW", "p", "2026-12-01", {"owner": "b"})
+    frozen = Item(**{**frozen.__dict__, "archive_sha256": "0" * 64})
+    found = list(_per_item(content, CONTENT, "{field:owner}/**", {i.id: i for i in (live, frozen)}))
+    assert found == ["a/**"]
+
+
+@pytest.mark.parametrize(
+    ("wall", "message"),
+    [
+        (Wall("w", ("*",), read=("{owner}/x",), about=("widget",)), "unknown placeholder"),
+        (Wall("w", ("*",), read=("{field:owner}/x",)), "needs the item types in about"),
+        (Wall("w", ("*",), read=("{field:color}/x",), about=("widget",)), "no field 'color'"),
+        (Wall("w", ("*",), read=("{parent}/x",), about=("gizmo",)), "gizmo has no parent"),
+        (Wall("w", ("*",), read=("{field:owner}",), about=("sprocket",)), "unknown item types"),
+    ],
+)
+def test_bad_content_walls(domain: Domain, wall: Wall, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        Domain(**{**domain.__dict__, "walls": (wall,)})
+
+
+def test_the_hook_refuses_large_files_in_the_state_folder(layout: Layout, domain: Domain) -> None:
+    config = layout.config.read_text(encoding="utf-8")
+    layout.config.write_text(config + "limits:\n  state_file_mb: 1\n", encoding="utf-8")
+    big = "x" * (1024 * 1024 + 1)
+
+    def write(path: str, content: str) -> str | None:
+        doc = hook_input(layout, "Write", "developer", file_path=path, content=content)
+        return lane_guard_hook(domain, doc).reason
+
+    reason = write(".testforge/notes/dump.txt", big)
+    assert reason is not None
+    assert "over limits.state_file_mb (1)" in reason
+    assert write(str(layout.state / "notes" / "dump.txt"), big) is not None
+    assert write(".testforge/notes/small.txt", "x") is None
+    assert write("src/fixture.bin", big) is None
+    layout.config.write_text("schema: [broken\n", encoding="utf-8")
+    assert write(".testforge/notes/dump.txt", big) is None  # the default, 5 MB
+    assert write(".testforge/notes/dump.txt", "x" * (5 * 1024 * 1024 + 1)) is not None
+    assert (
+        lane_guard_hook(domain, hook_input(layout, "Write", "developer", file_path=1)).decision
+        is None
+    )

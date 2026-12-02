@@ -14,7 +14,6 @@ is recreated from the log with its type's starting body.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -36,7 +35,7 @@ from .items import (
     parse_item_file,
     render_front_matter,
 )
-from .paths import Layout
+from .paths import Layout, rollup_intact
 from .versions import FRONT_MATTER_SCHEMA_VERSION
 
 INDEX_SCHEMA = 2
@@ -220,9 +219,7 @@ class Index:
             path = self.layout.state / item.path
             if item.archived:
                 # A rollup cannot be rebuilt from the log: report it, never rewrite it.
-                if not path.is_file() or (
-                    hashlib.sha256(path.read_bytes()).hexdigest() != item.archive_sha256
-                ):
+                if not rollup_intact(self.layout.state, item.path, item.archive_sha256):
                     damaged.append(item.id)
                 continue
             if not path.is_file():

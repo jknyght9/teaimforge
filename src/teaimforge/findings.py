@@ -29,7 +29,35 @@ RESOLUTIONS = ("fixed", "accepted", "invalid")
 MAX_SUMMARY = 500
 
 _FINDING_ID = re.compile(r"^([A-Z]+-\d{4,}):F(\d+)$")
-_AT = re.compile(r"^(?!/)(?!.*(?:^|/)\.\.(?:/|:))[^\s:]+:\d+$")
+_PATH = re.compile(r"^[^\s:#\\~][^\s:#\\]*$")
+_LINE = re.compile(r"^(.*):([1-9]\d*)$")
+_ANCHOR = re.compile(r"^(.*)#([A-Za-z0-9][A-Za-z0-9._-]{0,63})$")
+_TIME = re.compile(r"^(.*)@(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d)$")
+_LOOKS_TIMED = re.compile(r"@[\d:]+$")
+AT_FORMS = "path, path:line, path#anchor or path@mm:ss"
+
+
+def check_at(at: str) -> str:
+    """Return *at* if it names a place in the product, else refuse.
+
+    The path is relative, has no ``..`` part and no spaces; it may end in a
+    line (``:42``), an anchor such as a slide or question (``#q3``) or a time
+    in a recording (``@12:05`` or ``@1:02:05``).
+    """
+    path = "" if _LOOKS_TIMED.search(at) and not _TIME.match(at) else at
+    for form in (_TIME, _ANCHOR, _LINE):
+        match = form.match(path)
+        if match:
+            path = match.group(1)
+            break
+    parts = path.split("/")
+    if not _PATH.match(path) or path.startswith("/") or ".." in parts or "" in parts:
+        raise ForgeError(
+            ExitCode.USAGE,
+            "invalid_at",
+            f"--at is a relative {AT_FORMS}; got {at!r}",
+        )
+    return at
 
 
 @dataclass(frozen=True)
@@ -163,10 +191,8 @@ class Findings:
         text = _summary(summary)
         if rule is not None:
             parse_id(rule)
-        if at is not None and not _AT.match(at):
-            raise ForgeError(
-                ExitCode.USAGE, "invalid_at", f"--at is a relative path:line; got {at!r}"
-            )
+        if at is not None:
+            check_at(at)
         parse_id(item_id)
         with self.store.transaction() as tx:
             events = list(tx.events())

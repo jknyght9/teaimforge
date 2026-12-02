@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
+from .errors import ExitCode, ForgeError
 from .schema import Field
 from .versions import RESERVED_PREFIXES, RESERVED_TYPES, TEAM_WALL, VERSIONED
 from .workflow import BUILTIN_CHECKS, Check, Workflow, gate_kind_of
@@ -145,8 +146,30 @@ def _lessons_became_insights(event: dict[str, Any]) -> dict[str, Any]:
     return {**event, "type": "insight", "data": data}
 
 
+def _forge_became_publish(config: dict[str, Any]) -> dict[str, Any]:
+    """Config v1 → v2: the ``forge`` section is now ``publish``.
+
+    It says where the team's work is published (a git host, an LMS), not which
+    git host the project uses.
+    """
+    if "forge" not in config:
+        return config
+    if "publish" in config:
+        raise ForgeError(
+            ExitCode.DATA,
+            "config_conflict",
+            "config.yaml has both forge and publish; keep publish and remove forge",
+        )
+    out = {k: v for k, v in config.items() if k != "forge"}
+    out["publish"] = config["forge"]
+    return out
+
+
 #: Migrations the core itself needs, applied for every team.
-CORE_MIGRATIONS = (Migration("events", 1, _lessons_became_insights, "lessons became insights"),)
+CORE_MIGRATIONS = (
+    Migration("events", 1, _lessons_became_insights, "lessons became insights"),
+    Migration("config", 1, _forge_became_publish, "the forge section became publish"),
+)
 
 
 @dataclass(frozen=True)
@@ -161,6 +184,13 @@ class Wall:
     A pattern with ``{item}`` applies only while that item is in one of
     ``while_states`` (if given). ``item_types`` are item types the restricted
     roles may not write through the CLI.
+
+    A wall can also name content an item points at. ``about`` lists item types;
+    for each live item of those types (in ``while_states``, if given), patterns
+    may use ``{field:NAME}`` (the item's field), ``{parent}`` (its parent's ID)
+    and ``{parent.field:NAME}`` (its parent's field), and ``{item}`` is that
+    item's own ID. If a value is missing, or is not a plain relative path, the
+    pattern is skipped for that item: a missing value never widens a wall.
     """
 
     name: str
@@ -171,12 +201,33 @@ class Wall:
     item_types: tuple[str, ...] = ()
     while_states: tuple[str, ...] = ()
     reason: str = ""
+    about: tuple[str, ...] = ()
 
     def restricts(self, role: str | None) -> bool:
         """Whether ``role`` (``None``: an agent with no role) is behind this wall."""
         if role == OPERATOR or (role is not None and role in self.exempt):
             return False
         return ANY_ROLE in self.applies_to or (role is not None and role in self.applies_to)
+
+
+PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+_FIELD_REF = re.compile(r"^(parent\.)?field:([a-z][a-z0-9_]*)$")
+
+
+def placeholders(pattern: str) -> list[str]:
+    """The ``{…}`` names in a wall pattern, in order."""
+    return PLACEHOLDER.findall(pattern)
+
+
+def field_ref(name: str) -> tuple[bool, str] | None:
+    """``(of_parent, field)`` for ``field:X`` or ``parent.field:X``; else ``None``."""
+    match = _FIELD_REF.match(name)
+    return (bool(match.group(1)), match.group(2)) if match else None
+
+
+def names_item(pattern: str) -> bool:
+    """Whether a pattern is expanded per item (``about``), not matched as is."""
+    return any(name == "parent" or field_ref(name) for name in placeholders(pattern))
 
 
 @dataclass(frozen=True)
@@ -339,9 +390,31 @@ class Domain:
             bad_types = sorted(set(wall.item_types) - types)
             if bad_types:
                 raise ValueError(f"wall {wall.name}: unknown item types {', '.join(bad_types)}")
+            bad_about = sorted(set(wall.about) - types)
+            if bad_about:
+                raise ValueError(f"wall {wall.name}: unknown item types {', '.join(bad_about)}")
             for pattern in (*wall.read, *wall.write):
                 if pattern.startswith("/") or ".." in pattern.split("/"):
                     raise ValueError(f"wall {wall.name}: {pattern!r} must be relative or ~/")
+                self._check_placeholders(wall, pattern)
+
+    def _check_placeholders(self, wall: Wall, pattern: str) -> None:
+        for name in placeholders(pattern):
+            ref = field_ref(name)
+            if name in ("state", "item"):
+                continue
+            if name != "parent" and ref is None:
+                raise ValueError(f"wall {wall.name}: unknown placeholder {{{name}}} in {pattern!r}")
+            if not wall.about:
+                raise ValueError(f"wall {wall.name}: {{{name}}} needs the item types in about")
+            if ref is not None and ref[1] not in self.item_schema:
+                raise ValueError(f"wall {wall.name}: no field {ref[1]!r} in the item schema")
+            if name == "parent" or (ref is not None and ref[0]):
+                orphans = [t for t in wall.about if self.item_type(t).parent is None]
+                if orphans:
+                    raise ValueError(
+                        f"wall {wall.name}: {{{name}}} but {', '.join(orphans)} has no parent"
+                    )
 
     def _check_messages(self) -> None:
         known = {*self.roles, ANY_ROLE}

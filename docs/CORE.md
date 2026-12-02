@@ -259,7 +259,7 @@ and the severity scale (`severities`). Finding IDs are `<ITEM-ID>:F<n>`.
 
 | Rule | Enforced by `teaimforge.findings.Findings` |
 |---|---|
-| Raising | Only `finding_sources` or the operator; only on an open item; `--at` is a relative `path:line` |
+| Raising | Only `finding_sources` or the operator; only on an open item; `--at` is a relative `path`, `path:line`, `path#anchor` (a slide or question) or `path@mm:ss` (a time in a recording); no `..`, no spaces |
 | Resolving | Once, as `fixed`, `accepted` or `invalid`, by the role that raised it or the operator; `verified_by` records who |
 | Accepting | Only the operator, and never for `no_accept_sources` (the domain manages that risk elsewhere) |
 
@@ -304,6 +304,29 @@ segment and `**` any depth:
 ```python
 Wall("verifier", ("verifier",), read=("{state}/active/{item}/notes/**",), while_states=("VERIFY",))
 ```
+
+**Walls about an item's content.** Content an item works on lives at product
+paths its ID does not spell, so a wall can follow the item's fields. `about`
+lists item types; for each live item of those types (in `while_states`, if
+given) the core fills in `{field:NAME}` from the item, `{parent}` with its
+parent's ID, `{parent.field:NAME}` from its parent, and `{item}` with its own
+ID. While an assessment is in review, the reviewer may not read its module's
+lessons:
+
+```python
+Wall(
+    "blind-review",
+    ("reviewer",),
+    read=("{parent.field:path}/lessons/**",),
+    while_states=("REVIEW",),
+    about=("assessment",),
+)
+```
+
+A value that is missing, absolute, has a `..` part or contains `*`, `{`, `}` or
+a backslash skips the pattern for that item: a missing value never widens a
+wall. Archived items raise no walls. Field names must be in the item schema,
+and `{parent…}` needs every type in `about` to have a parent.
 
 **The team wall.** Besides a domain's own walls, the core adds one to every
 team: its state folder belongs to its own roles and the operator. An agent with
@@ -354,20 +377,29 @@ Only the core roles and the domain's `archivers` may archive, and walls on the
 item type still apply.
 
 The rollup holds the item's front-matter, its history, gates, findings and
-insights, then every file from its folder in a fenced block. Links and non-UTF-8
-files are refused rather than skipped, so nothing is lost silently.
+insights, then every text file from its folder in a fenced block. Any other
+file (a screenshot attached as evidence, say) is copied to
+`archive/<ID>.files/` and listed in the rollup with its size and SHA-256, so
+the one hash the log records covers it too. Links, and files over
+`limits.state_file_mb` (default 5), are refused rather than skipped, so nothing
+is lost silently; anything that large is content and belongs in the product
+repository.
 
 The rollup cannot be rebuilt from the log, so it is written before the `state`
 event, which records its path and SHA-256; the folder is removed last. Running
 `archive` again finishes an interrupted run. An archived item is frozen: rename,
 assign, gates and moves are refused, and `reindex` reports a missing or altered
-rollup instead of rewriting it.
+rollup, or kept file, instead of rewriting it.
+
+The lane-guard hook also refuses a Write into the state folder larger than
+`limits.state_file_mb`, so a large file never gets there in the first place.
 
 ### Migrations
 
 Schema versions live in `teaimforge.versions`: events (`v`), item
 front-matter (`schema`) and `config.yaml` (`schema`). Events are at version 2
-(lessons became insights); front-matter and config at 1. A reader of version N
+(lessons became insights), config at 2 (the `forge` section became `publish`;
+a config with both is a DATA error, `config_conflict`), front-matter at 1. A reader of version N
 accepts every record of version N or lower: each reader calls `upgrade()`
 before validating, which applies the core's migrations and then the domain's,
 one step at a time, so the rest of the core only ever sees current records. An older
@@ -407,8 +439,10 @@ streams a gzipped tar of the state folder, git history included, straight into
 `age`, so no unencrypted copy touches the disk, and writes
 `<to>/<project>-<UTC time>.tar.gz.age` (mode 0600). It refuses a folder inside
 the project, a link in the state folder, and recipients that are not age or SSH
-public keys. The archive ends with `BACKUP.json`: the forge, the time, the log's
-event count and last hash, and every file's SHA-256. A `backed_up` event records
+public keys. Files are hashed and copied in chunks, so a large one is never
+read whole into memory. The archive ends with `BACKUP.json`: the team's name
+(key `forge`), the time, the log's event count and last hash, and every file's
+SHA-256. A `backed_up` event records
 it, including whether the chain verified.
 
 `restore(archive, identity_file)` never writes over an existing state folder.
@@ -449,15 +483,15 @@ Unknown keys anywhere are rejected (exit 5), so a typo is never silently ignored
 
 | Core keys | Meaning |
 |---|---|
-| `schema` | Config schema version (1) |
+| `schema` | Config schema version (2) |
 | `project` | Project name |
 | `autonomy` | `supervised` \| `gated` \| `unattended` |
-| `limits` | Loop and budget limits |
+| `limits` | Loop and budget limits, and `state_file_mb` (default 5), the largest file the state folder takes |
 | `models` | Model per role |
 | `messaging` | Pairs removed from the domain's matrix; urgent escalation time |
 | `notify` | Notification adapters and desk-only gates |
 | `workflows` | Stricter-only workflow changes for this project (see Workflows) |
-| `forge` | Publishing adapter settings |
+| `publish` | Where the team's work is published (a git host, an LMS): adapter `kind`, `repo`, `mode`, `sanitize`. Was `forge` before config schema 2 |
 | `backup` | `recipients` (age or SSH public keys) and `dir` for `backup` |
 
 Codersforge adds `packs`, `checks`, `coverage_min_changed_lines`, `mcp`,
@@ -524,6 +558,7 @@ decisions and unreleased work — not as hidden code.
 | Private state: own git repository, age-encrypted backup, verified restore | Done (FEAT-0015) |
 | Insights (renamed from lessons), reserved core names, the team wall | Done (0.17) |
 | Parent links and `children_in`; index and ledger by parent | Done (0.18) |
+| Wider `--at`, walls about an item's content, `publish` config key, binary files in archive and backup | Done (0.19) |
 | Signed identity for MCP calls | With the MCP server |
 
 The full order, and why, is in `docs/reviews/courseforge-fit.md` §9.

@@ -37,7 +37,7 @@ from .domain import OPERATOR, Domain
 from .errors import ExitCode, ForgeError
 from .events import EventStore
 from .identity import Identity
-from .paths import Layout
+from .paths import CHUNK, Layout, sha256_of
 
 MANIFEST = "BACKUP.json"
 PREFIX = "state"
@@ -104,10 +104,6 @@ def check_recipient(recipient: str) -> str:
             f"{recipient[:24]!r} is not an age public key (age1…) or an SSH public key",
         )
     return recipient
-
-
-def _sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 def _inside(path: Path, folder: Path) -> bool:
@@ -255,9 +251,7 @@ class Backups:
     ) -> None:
         with tarfile.open(fileobj=sink, mode="w|gz") as tar:
             for rel, path in self.files():
-                data = path.read_bytes()
-                hashes[rel] = _sha256(data)
-                _add(tar, f"{PREFIX}/{rel}", data)
+                hashes[rel] = _add_file(tar, f"{PREFIX}/{rel}", path)
             manifest = {
                 "forge": self.domain.name,
                 "created": moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -368,7 +362,7 @@ class Backups:
             extra = sorted(set(found) ^ set(files))
             raise bad(f"files do not match {MANIFEST}: {', '.join(extra[:5])}")
         for rel, path in found.items():
-            if _sha256(path.read_bytes()) != files[rel]:
+            if sha256_of(path) != files[rel]:
                 raise bad(f"{rel} does not match its recorded hash")
         result = EventStore(staged, self.domain).verify()
         if not result.ok:
@@ -385,6 +379,33 @@ def _add(tar: tarfile.TarFile, name: str, data: bytes) -> None:
     info.size = len(data)
     info.mode = 0o600
     tar.addfile(info, io.BytesIO(data))
+
+
+class _Hashing(io.RawIOBase):
+    """A file read through once, hashing as it goes."""
+
+    def __init__(self, handle: IO[bytes]) -> None:
+        self.handle = handle
+        self.digest = hashlib.sha256()
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, size: int = -1) -> bytes:
+        data = self.handle.read(size)
+        self.digest.update(data)
+        return data
+
+
+def _add_file(tar: tarfile.TarFile, name: str, path: Path) -> str:
+    """Stream one file into the archive in chunks; return its SHA-256."""
+    with path.open("rb") as handle:
+        info = tarfile.TarInfo(name)
+        info.size = os.fstat(handle.fileno()).st_size
+        info.mode = 0o600
+        reader = _Hashing(handle)
+        tar.addfile(info, reader)
+        return reader.digest.hexdigest()
 
 
 def _read(tar: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
@@ -407,9 +428,12 @@ def _extract(tar: tarfile.TarFile, member: tarfile.TarInfo, work: Path) -> None:
         raise ValueError(f"unexpected entry {member.name!r}")
     target = work.joinpath(*name.parts)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    handle: IO[bytes] | None = tar.extractfile(member)
+    if handle is None:  # pragma: no cover - isfile() was checked
+        raise ValueError(f"{member.name} has no data")
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as out:
-        out.write(_read(tar, member))
+        shutil.copyfileobj(handle, out, CHUNK)
 
 
 def _first_line(stderr: bytes) -> str:

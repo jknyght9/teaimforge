@@ -9,7 +9,7 @@ import pytest
 
 from teaimforge.domain import Domain
 from teaimforge.errors import ExitCode, ForgeError
-from teaimforge.findings import Findings, fold_findings, parse_finding_id
+from teaimforge.findings import Findings, check_at, fold_findings, parse_finding_id
 from teaimforge.identity import Identity
 from teaimforge.insights import Insights, check_tags
 from teaimforge.items import Item, Items
@@ -80,7 +80,7 @@ def test_findings_are_numbered_per_item(layout: Layout, domain: Domain, item: It
         (VER, ("high", "x"), {"rule": "R7"}, ExitCode.USAGE, "invalid_id"),
         (VER, ("high", "x"), {"at": "/etc/passwd:1"}, ExitCode.USAGE, "invalid_at"),
         (VER, ("high", "x"), {"at": "../secret.py:1"}, ExitCode.USAGE, "invalid_at"),
-        (VER, ("high", "x"), {"at": "src/a.py"}, ExitCode.USAGE, "invalid_at"),
+        (VER, ("high", "x"), {"at": "src/a.py:0"}, ExitCode.USAGE, "invalid_at"),
     ],
 )
 def test_raising_refusals(
@@ -276,3 +276,42 @@ def test_describe_item(layout: Layout, domain: Domain, item: Item) -> None:
 def test_domain_finding_rules(domain: Domain, changes: dict[str, Any], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         Domain(**{**domain.__dict__, **changes})
+
+
+@pytest.mark.parametrize(
+    "at",
+    [
+        "src/login.py",
+        "src/login.py:42",
+        "module-2/quiz.md#q3",
+        "slides/week1.md#slide-12",
+        "videos/lecture-1.mp4@12:05",
+        "videos/lecture-1.mp4@1:02:05",
+        "node_modules/@types/x.d.ts:7",
+    ],
+)
+def test_at_accepts_places(at: str) -> None:
+    assert check_at(at) == at
+
+
+@pytest.mark.parametrize(
+    "at",
+    [
+        "/etc/passwd",
+        "../secret.py",
+        "src/../../x.md#a",
+        "~/notes.md",
+        "a b.md",
+        "src//a.py",
+        "src/a.py:",
+        "src/a.py#",
+        "C:\\x.py",
+        "C:/x.py",
+        "v.mp4@12:65",
+        "",
+    ],
+)
+def test_at_refuses(at: str) -> None:
+    with pytest.raises(ForgeError) as caught:
+        check_at(at)
+    assert caught.value.reason == "invalid_at"

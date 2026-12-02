@@ -4,24 +4,28 @@
 An item is archivable when its workflow has a transition into the archived
 state made ``via: archive`` from the state it is in (usually ``DONE`` and
 ``ABANDONED``). The rollup, ``archive/<ID>.md``, holds the item's front-matter,
-its record from the log (history, gates, findings, insights) and every file from
-its folder, each in its own fenced block.
+its record from the log (history, gates, findings, insights) and every text
+file from its folder, each in its own fenced block. Any other file (a
+screenshot, say) is kept beside it in ``archive/<ID>.files/``, and the rollup
+lists its size and SHA-256, so the one hash the log records covers everything.
+A file over ``limits.state_file_mb`` is refused: anything that large is
+content, and belongs in the product repository.
 
 The rollup cannot be rebuilt from the log, so the order differs from other
 writes. Inside one store transaction:
 
-1. write ``archive/<ID>.md`` (atomically);
+1. copy any kept files into ``archive/<ID>.files/`` (through a temporary
+   folder renamed into place), then write ``archive/<ID>.md`` (atomically);
 2. append the ``state`` event, carrying the new path and the file's SHA-256;
 3. remove the item's folder.
 
-A crash after 1 leaves the item unarchived and the next run overwrites the
-rollup. A crash after 2 leaves the folder behind; the next run checks the
-rollup against its recorded hash and finishes the removal.
+A crash after 1 leaves the item unarchived and the next run replaces both. A
+crash after 2 leaves the folder behind; the next run checks the rollup, and the
+files kept beside it, against the recorded hash and finishes the removal.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shutil
@@ -42,7 +46,7 @@ from .items import (
     fold,
     render_front_matter,
 )
-from .paths import Layout
+from .paths import Layout, rollup_intact, sha256_of
 from .versions import FRONT_MATTER_SCHEMA_VERSION
 from .views import ItemView, describe_item
 from .walls import enforce_item_write
@@ -62,6 +66,7 @@ class Archived:
     removed: str  # the folder or file taken away, relative to the state folder
     files: tuple[str, ...]  # files rolled up, relative to the removed folder
     finished: bool = False  # True: an earlier interrupted run was completed
+    kept: tuple[str, ...] = ()  # of files, those kept beside the rollup (not text)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -70,6 +75,7 @@ class Archived:
             "removed": self.removed,
             "files": list(self.files),
             "finished": self.finished,
+            "kept": list(self.kept),
         }
 
 
@@ -78,8 +84,21 @@ def archive_path(item_id: str) -> str:
     return f"{ARCHIVE_DIR}/{item_id}.md"
 
 
+def kept_dir(item_id: str) -> str:
+    """``archive/FEAT-0001.files``: where files that are not text are kept."""
+    return f"{ARCHIVE_DIR}/{item_id}.files"
+
+
 def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return sha256_of(path)
+
+
+def is_text(path: Path) -> bool:
+    try:
+        path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
 
 
 def _cell(text: object) -> str:
@@ -151,9 +170,10 @@ class Archiver:
                     ExitCode.REFUSED, decision.reason, f"{item.label()}: {decision.detail}"
                 )
             removed, files = self._contents(item)
+            kept = self._keep(item_id, removed, files)
             view = describe_item(events, self.domain, item_id)
             rollup = self.layout.state / archive_path(item_id)
-            _write_atomic(rollup, self._render(view, target, removed, files, ctx.today))
+            _write_atomic(rollup, self._render(view, target, removed, files, kept, ctx.today))
             data: dict[str, Any] = {
                 "from": item.state,
                 "to": target,
@@ -173,7 +193,7 @@ class Archiver:
             )
             self._remove(removed)
         archived = fold(self.store.events(), self.domain)[item_id]
-        return Archived(archived, item.state, removed, tuple(files))
+        return Archived(archived, item.state, removed, tuple(files), kept=tuple(kept))
 
     # ------------------------------------------------------------ internals
 
@@ -191,11 +211,11 @@ class Archiver:
                 ExitCode.USAGE, "already_archived", f"{item.label()} is archived at {item.path}"
             )
         rollup = self.layout.state / item.path
-        if not rollup.is_file() or sha256_file(rollup) != item.archive_sha256:
+        if not rollup_intact(self.layout.state, item.path, item.archive_sha256):
             raise ForgeError(
                 ExitCode.DATA,
                 "archive_altered",
-                f"{rollup} is missing or does not match the log; "
+                f"{rollup} or a file kept beside it is missing or does not match the log; "
                 f"{removed} was kept so nothing is lost",
             )
         self._remove(removed)
@@ -216,7 +236,7 @@ class Archiver:
                 f"{base} is missing or a link; run reindex before archiving",
             )
         if base.is_file():
-            self._check_text(base, base.name)
+            self._check_size(base, base.name)
             return removed, [base.name]
         files: list[str] = []
         for top, dirs, names in os.walk(base, followlinks=False):
@@ -231,22 +251,42 @@ class Archiver:
                     )
             for name in sorted(names):
                 rel = Path(top, name).relative_to(base).as_posix()
-                self._check_text(Path(top, name), f"{removed}/{rel}")
+                self._check_size(Path(top, name), f"{removed}/{rel}")
                 files.append(rel)
         primary = Path(item.path).relative_to(removed).as_posix()
         files.sort(key=lambda f: (f != primary, f))
         return removed, files
 
-    @staticmethod
-    def _check_text(path: Path, shown: str) -> None:
-        try:
-            path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
+    def _check_size(self, path: Path, shown: str) -> None:
+        limits = self.items.config.get("limits") or {}
+        cap = int(limits.get("state_file_mb", 5))
+        size = path.stat().st_size
+        if size > cap * 1024 * 1024:
             raise ForgeError(
                 ExitCode.DATA,
-                "archive_binary",
-                f"{shown} is not UTF-8 text; only text is archived. Move it out first",
-            ) from None
+                "archive_too_large",
+                f"{shown} is {size / 1024 / 1024:.1f} MB, over limits.state_file_mb ({cap}); "
+                "a file that large is content: move it to the product repository first",
+            )
+
+    def _keep(self, item_id: str, removed: str, files: Sequence[str]) -> list[str]:
+        """Copy the files that are not text beside the rollup; return their names."""
+        base = self.layout.state / removed
+        archive = self.layout.state / ARCHIVE_DIR
+        final = self.layout.state / kept_dir(item_id)
+        work = archive / f".{item_id}.files.tmp"
+        shutil.rmtree(work, ignore_errors=True)
+        kept = [rel for rel in files if not is_text(base if base.is_file() else base / rel)]
+        for rel in kept:
+            target = work / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(base if base.is_file() else base / rel, target)
+        if final.exists():
+            shutil.rmtree(final)  # left by an interrupted run
+        if kept:
+            archive.mkdir(parents=True, exist_ok=True)
+            os.replace(work, final)
+        return kept
 
     def _remove(self, removed: str) -> None:
         target = self.layout.state / removed
@@ -255,12 +295,13 @@ class Archiver:
         else:
             target.unlink(missing_ok=True)
 
-    def _render(
+    def _render(  # noqa: PLR0913, PLR0917 - the pieces of one rollup
         self,
         view: ItemView,
         target: str,
         removed: str,
         files: Sequence[str],
+        kept: Sequence[str],
         today: date,
     ) -> str:
         item = view.item
@@ -312,6 +353,16 @@ class Archiver:
         base = self.layout.state / removed
         for rel in files:
             path = base if base.is_file() else base / rel
+            if rel in kept:
+                beside = f"{kept_dir(item.id)}/{rel}"
+                lines += [
+                    f"### {rel}",
+                    "",
+                    f"Kept beside this file: `{beside}`, {path.stat().st_size} bytes, "
+                    f"SHA-256 `{sha256_of(path)}`.",
+                    "",
+                ]
+                continue
             text = path.read_text(encoding="utf-8")
             fence = _fence(text)
             ending = "" if text.endswith("\n") or not text else "\n"

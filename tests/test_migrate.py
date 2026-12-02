@@ -126,7 +126,7 @@ def test_plan_names_what_is_old(layout: Layout, domain: Domain, v0_domain: Domai
     assert [i for i, _ in plan.items] == ["WID-0001", "WID-0002"]
     assert plan.config
     assert plan.as_dict()["oldest"] == {"events": 0, "front_matter": 0, "config": 0}
-    assert plan.as_dict()["current"] == {"events": 2, "front_matter": 1, "config": 1}
+    assert plan.as_dict()["current"] == {"events": 2, "front_matter": 1, "config": 2}
 
 
 def test_migrate_rewrites_everything_and_keeps_a_backup(
@@ -169,7 +169,7 @@ def test_migrate_rewrites_everything_and_keeps_a_backup(
     assert text.startswith("# Migrated by testforge migrate; the original, with its comments,\n")
     assert f"# is {done.backup}/config.yaml." in text
     assert load_config(layout, domain).data["project"] == "demo"
-    assert yaml.safe_load(text)["schema"] == 1
+    assert yaml.safe_load(text)["schema"] == 2
 
 
 def test_a_second_run_and_a_current_project_do_nothing(
@@ -282,7 +282,10 @@ def test_corrupt_inputs_are_data_errors(layout: Layout, domain: Domain) -> None:
         ),
         ((Migration("events", 1, dict, "x"),), "two events migrations from the same version"),
         ((Migration("front_matter", 1, dict, "x"),), r"front_matter steps \[1\] must run unbroken"),
-        ((Migration("config", -1, dict, "x"),), r"config steps \[-1\] must run unbroken"),
+        (
+            (Migration("config", -1, dict, "x"),),
+            r"config steps \[-1, 1\] must run unbroken up to 2",
+        ),
     ],
 )
 def test_migrations_must_form_a_chain(

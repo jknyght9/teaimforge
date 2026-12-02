@@ -21,17 +21,21 @@ from __future__ import annotations
 import os
 import re
 import shlex
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from .domain import ORCHESTRATOR, Domain, Wall
+from .config import load_config
+from .domain import ORCHESTRATOR, PLACEHOLDER, Domain, Wall, field_ref, names_item
 from .errors import ExitCode, ForgeError
 from .events import EventStore, Transaction
 from .identity import HookDecision, Identity, pin_role
 from .paths import Layout, find_root
+
+if TYPE_CHECKING:
+    from .items import Item
 
 READ, WRITE = "read", "write"
 _ITEM_GROUP = r"(?P<item>[A-Z]+-\d{4,})"
@@ -110,26 +114,96 @@ def path_denial(  # noqa: PLR0913 - who, what, where, and the log for item state
         return None
     rel = _relative(layout, path)
     home = _home_relative(path)
-    states: dict[str, str] | None = None
+    folded: dict[str, Item] | None = None
+
+    def items() -> dict[str, Item]:
+        nonlocal folded
+        if folded is None:
+            from .items import fold  # noqa: PLC0415 - items imports this module
+
+            folded = fold(events, domain)
+        return folded
+
     for wall in walls:
         patterns = wall.read if action == READ else wall.write
         for pattern in patterns:
             target = home if pattern.startswith("~/") else rel
             if target is None:
                 continue
+            if names_item(pattern):
+                if any(
+                    _compile(concrete, domain.state_dir).match(target)
+                    for concrete in _per_item(domain, wall, pattern, items())
+                ):
+                    return Denial(wall, action, target)
+                continue
             match = _compile(pattern, domain.state_dir).match(target)
             if not match:
                 continue
             item = match.groupdict().get("item")
             if item and wall.while_states:
-                if states is None:
-                    from .items import fold  # noqa: PLC0415 - items imports this module
-
-                    states = {i.id: i.state for i in fold(events, domain).values()}
-                if states.get(item) not in wall.while_states:
+                found = items().get(item)
+                if found is None or found.state not in wall.while_states:
                     continue
             return Denial(wall, action, target)
     return None
+
+
+def _per_item(domain: Domain, wall: Wall, pattern: str, items: Mapping[str, Item]) -> Iterator[str]:
+    """``pattern`` filled in for each live item the wall is about."""
+    for item in items.values():
+        if item.type not in wall.about or item.archived:
+            continue
+        if wall.while_states and item.state not in wall.while_states:
+            continue
+        parent = items.get(domain.parent_id(item.type, item.fields) or "")
+        concrete = _fill(pattern, item, parent)
+        if concrete is not None:
+            yield concrete
+
+
+def _fill(pattern: str, item: Item, parent: Item | None) -> str | None:
+    """``pattern`` with this item's values, or ``None`` if one is missing or unsafe."""
+    out: list[str] = []
+    last = 0
+    for match in PLACEHOLDER.finditer(pattern):
+        name = match.group(1)
+        value: object
+        if name == "state":
+            value = match.group(0)  # left for _compile
+        elif name == "item":
+            value = item.id
+        elif name == "parent":
+            value = parent.id if parent else None
+        else:
+            ref = field_ref(name)
+            source = (parent if ref and ref[0] else item) if ref else None
+            value = source.fields.get(ref[1]) if source and ref else None
+            value = _safe_value(value)
+        if not isinstance(value, str):
+            return None
+        out.append(pattern[last : match.start()])
+        out.append(value)
+        last = match.end()
+    out.append(pattern[last:])
+    return "".join(out)
+
+
+def _safe_value(value: object) -> str | None:
+    """A field value usable in a path pattern: plain, relative, no globs."""
+    if not isinstance(value, str):
+        return None
+    text = value.rstrip("/")
+    parts = text.split("/")
+    if (
+        not text
+        or text.startswith(("/", "~"))
+        or ".." in parts
+        or "" in parts
+        or any(ch in "*{}\\" or ord(ch) < 32 for ch in text)
+    ):
+        return None
+    return text
 
 
 def item_denial(domain: Domain, role: str | None, item_type: str, target: str) -> Denial | None:
@@ -228,4 +302,36 @@ def lane_guard_hook(domain: Domain, hook_input: Mapping[str, Any]) -> HookDecisi
             data=violation_data(denial, agent_type if isinstance(agent_type, str) else None),
         )
         return HookDecision("deny", denial.message())
+    too_large = _too_large(domain, layout, hook_input, cwd)
+    if too_large:
+        return HookDecision("deny", too_large)
     return HookDecision()
+
+
+def _too_large(
+    domain: Domain, layout: Layout, hook_input: Mapping[str, Any], cwd: Path
+) -> str | None:
+    """Why a Write into the state folder is refused for its size, if it is."""
+    tool_input = hook_input.get("tool_input") or {}
+    if hook_input.get("tool_name") != "Write" or not isinstance(tool_input, Mapping):
+        return None
+    target, content = tool_input.get("file_path"), tool_input.get("content")
+    if not isinstance(target, str) or not isinstance(content, str):
+        return None
+    path = Path(target) if Path(target).is_absolute() else cwd / target
+    try:
+        path.resolve().relative_to(layout.state.resolve())
+    except ValueError:
+        return None
+    try:
+        limits = load_config(layout, domain).data.get("limits") or {}
+    except ForgeError:
+        limits = {}
+    cap = int(limits.get("state_file_mb", 5))
+    size = len(content.encode("utf-8"))
+    if size <= cap * 1024 * 1024:
+        return None
+    return (
+        f"{target} would be {size / 1024 / 1024:.1f} MB, over limits.state_file_mb ({cap}) "
+        f"for {domain.state_dir}/; a file that large is content: put it in the product repository"
+    )

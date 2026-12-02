@@ -106,8 +106,13 @@ def test_domain_keys_are_validated(domain: Domain) -> None:
 
 def test_defaults_are_filled(domain: Domain) -> None:
     data = parse("schema: 1\nproject: x\n", domain)
-    assert data["limits"] == {"build_attempts": 5, "verify_cycles": 3, "tokens_per_item": 400_000}
-    assert data["forge"]["kind"] == "none"
+    assert data["limits"] == {
+        "build_attempts": 5,
+        "verify_cycles": 3,
+        "tokens_per_item": 400_000,
+        "state_file_mb": 5,
+    }
+    assert data["publish"]["kind"] == "none"
     assert data["messaging"]["urgent_escalate_after"] == "2h"
 
 
@@ -142,7 +147,7 @@ def test_empty_file_reports_missing_keys(domain: Domain) -> None:
 
 def test_newer_schema_is_refused(domain: Domain) -> None:
     with pytest.raises(ForgeError) as exc:
-        parse("schema: 2\nproject: x\n", domain)
+        parse("schema: 3\nproject: x\n", domain)
     assert exc.value.reason == "config_schema_newer"
 
 
@@ -174,7 +179,7 @@ def test_core_schema_keys_are_documented() -> None:
         "messaging",
         "notify",
         "workflows",
-        "forge",
+        "publish",
         "backup",
     }
 
@@ -196,3 +201,16 @@ def test_find_root_not_found(tmp_path: Path, domain: Domain) -> None:
     with pytest.raises(ForgeError) as exc:
         find_root(domain, start=tmp_path)
     assert exc.value.code == ExitCode.NOT_FOUND
+
+
+def test_the_forge_section_became_publish(domain: Domain) -> None:
+    data = parse("schema: 1\nproject: x\nforge:\n  kind: github\n  repo: me/x\n", domain)
+    assert data["publish"]["kind"] == "github"
+    assert data["publish"]["repo"] == "me/x"
+    assert data["schema"] == 2
+    with pytest.raises(ForgeError) as exc:
+        parse("schema: 1\nproject: x\nforge: {}\npublish: {}\n", domain)
+    assert exc.value.reason == "config_conflict"
+    with pytest.raises(ForgeError) as exc:
+        parse("schema: 2\nproject: x\nforge:\n  kind: github\n", domain)
+    assert exc.value.code == ExitCode.DATA

@@ -33,6 +33,7 @@ CORE_SCHEMA: Mapping[str, Field] = {
             "build_attempts": Field("int", default=5, minimum=1),
             "verify_cycles": Field("int", default=3, minimum=1),
             "tokens_per_item": Field("int", default=400_000, minimum=1),
+            "state_file_mb": Field("int", default=5, minimum=1),
         },
     ),
     "models": Field("map", default={}, item=Field("str")),
@@ -53,7 +54,7 @@ CORE_SCHEMA: Mapping[str, Field] = {
         },
     ),
     "workflows": OVERRIDES_SCHEMA,
-    "forge": Field(
+    "publish": Field(
         "section",
         children={
             "kind": Field("enum", default="none", choices=("none", "github", "forgejo")),

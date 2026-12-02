@@ -130,6 +130,8 @@ def test_backup_then_restore_round_trips(
     project: Layout, domain: Domain, key: tuple[Path, str], out: Path, tmp_path: Path
 ) -> None:
     identity, public = key
+    blob = bytes(range(256)) * 9000  # larger than one read
+    (project.state / "active" / "WID-0001" / "shot.png").write_bytes(blob)
     before = fold(EventStore(project, domain).events(), domain)
     made = Backups(project, domain, OP).create(out, [public], "demo", now=NOW)
     assert made.path == out / "demo-20261123T233000Z.tar.gz.age"
@@ -157,6 +159,7 @@ def test_backup_then_restore_round_trips(
     assert events[-1]["data"]["archive"] == made.path.name
     assert fold(events, domain) == before
     assert (target.state / "active" / "WID-0001" / "notes.md").read_text() == "notes\n"
+    assert (target.state / "active" / "WID-0001" / "shot.png").read_bytes() == blob
     assert (target.state / "archive" / "WID-0002.md").is_file()
     assert (target.state / ".git" / "HEAD").is_file()
     assert "/.testforge/" in (target.root / ".gitignore").read_text()

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from .archive import Archiver
+from .archive import Archiver, kept_dir
 from .backup import Backups
 from .config import init_project, load_config
 from .domain import Domain
@@ -334,7 +334,7 @@ class _Builders:
         p.add_argument("summary")
         p.add_argument("--severity", choices=self.app.domain.severities, required=True)
         p.add_argument("--rule", metavar="RULE-ID")
-        p.add_argument("--at", metavar="PATH:LINE")
+        p.add_argument("--at", metavar="PLACE", help="path, path:line, path#anchor or path@mm:ss")
 
     def finding_resolve(self, p: argparse.ArgumentParser) -> None:
         _id(p, "finding", "finding ID")
@@ -512,6 +512,9 @@ def _cmd_archive(ctx: Context) -> None:
             f"Archived {done.item.label()} ({done.previous_state}) → {rollup}; "
             f"{count} {noun} rolled up, {removed} removed"
         )
+        if done.kept:
+            beside = f"{ctx.domain.state_dir}/{kept_dir(done.item.id)}/"
+            message += f"\nKept beside it in {beside}: {', '.join(done.kept)}"
     ctx.out.result(done.as_dict(), message)
 
 

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from teaimforge.archive import Archiver, archive_path
+from teaimforge.archive import Archiver, archive_path, kept_dir
 from teaimforge.domain import Domain
 from teaimforge.errors import ExitCode, ForgeError
 from teaimforge.findings import Findings
@@ -149,7 +149,7 @@ def test_unknown_item(archiver: Archiver) -> None:
     assert refused(lambda: archiver.archive("WID-0099")).reason == "item_not_found"
 
 
-def test_links_and_binaries_are_refused(
+def test_links_are_refused(
     items: Items, archiver: Archiver, layout: Layout, tmp_path: Path
 ) -> None:
     item = items.create("widget", "W", {})
@@ -160,13 +160,76 @@ def test_links_and_binaries_are_refused(
     (folder / "link.txt").symlink_to(secret)
     err = refused(lambda: archiver.archive(item.id))
     assert (err.code, err.reason) == (ExitCode.DATA, "archive_link")
-    (folder / "link.txt").unlink()
-    (folder / "shot.png").write_bytes(b"\x89PNG\xff\xfe")
-    err = refused(lambda: archiver.archive(item.id))
-    assert err.reason == "archive_binary"
-    assert f"active/{item.id}/shot.png" in err.detail
     assert folder.is_dir()
     assert not (layout.state / archive_path(item.id)).exists()
+
+
+PNG = b"\x89PNG\r\n\x1a\n\xff\xfe" + bytes(range(256))
+
+
+def test_other_files_are_kept_beside_the_rollup(
+    items: Items, archiver: Archiver, layout: Layout, domain: Domain
+) -> None:
+    item = items.create("widget", "W", {})
+    items.move(item.id, "ABANDONED", note="no")
+    folder = layout.state / "active" / item.id
+    (folder / "evidence").mkdir()
+    (folder / "evidence" / "shot.png").write_bytes(PNG)
+    done = archiver.archive(item.id)
+    assert done.kept == ("evidence/shot.png",)
+    assert done.as_dict()["kept"] == ["evidence/shot.png"]
+    kept = layout.state / kept_dir(item.id) / "evidence" / "shot.png"
+    assert kept.read_bytes() == PNG
+    text = (layout.state / archive_path(item.id)).read_text(encoding="utf-8")
+    digest = hashlib.sha256(PNG).hexdigest()
+    line = (
+        f"Kept beside this file: `{kept_dir(item.id)}/evidence/shot.png`, "
+        f"{len(PNG)} bytes, SHA-256 `{digest}`."
+    )
+    assert line in text
+    assert not (layout.state / "archive" / f".{item.id}.files.tmp").exists()
+    assert Index(layout, domain).reindex().archives_damaged == ()
+    kept.write_bytes(PNG + b"!")
+    assert Index(layout, domain).reindex().archives_damaged == (item.id,)
+    kept.unlink()
+    assert Index(layout, domain).reindex().archives_damaged == (item.id,)
+
+
+def test_an_interrupted_run_with_kept_files(
+    items: Items, archiver: Archiver, layout: Layout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = items.create("widget", "W", {})
+    items.move(item.id, "ABANDONED", note="no")
+    folder = layout.state / "active" / item.id
+    (folder / "shot.png").write_bytes(PNG)
+    stale = layout.state / kept_dir(item.id)
+    stale.mkdir(parents=True)
+    (stale / "old.bin").write_bytes(b"\xff")  # an earlier run died before the log
+    monkeypatch.setattr(Archiver, "_remove", lambda self, removed: None)
+    archiver.archive(item.id)
+    monkeypatch.undo()
+    assert not (stale / "old.bin").exists()
+    (stale / "shot.png").write_bytes(b"tampered")
+    err = refused(lambda: archiver.archive(item.id))
+    assert (err.code, err.reason) == (ExitCode.DATA, "archive_altered")
+    assert folder.is_dir()
+    (stale / "shot.png").write_bytes(PNG)
+    assert archiver.archive(item.id).finished
+    assert not folder.exists()
+
+
+def test_files_over_the_size_limit_are_refused(layout: Layout, domain: Domain) -> None:
+    config = {"limits": {"state_file_mb": 1}}
+    items = Items(layout, domain, ORCH, config)
+    item = items.create("widget", "W", {})
+    items.move(item.id, "ABANDONED", note="no")
+    big = layout.state / "active" / item.id / "disk.img"
+    big.write_bytes(b"\0" * (1024 * 1024 + 1))
+    err = refused(lambda: Archiver(layout, domain, ORCH, config).archive(item.id))
+    assert (err.code, err.reason) == (ExitCode.DATA, "archive_too_large")
+    assert f"active/{item.id}/disk.img is 1.0 MB" in err.detail
+    big.write_bytes(b"\xff" * 1024)
+    assert Archiver(layout, domain, ORCH, config).archive(item.id).kept == ("disk.img",)
 
 
 def test_a_missing_folder(items: Items, archiver: Archiver, layout: Layout) -> None:
