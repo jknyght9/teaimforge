@@ -21,7 +21,7 @@ from .upgrade import upgrade
 from .versions import CONFIG_SCHEMA_VERSION
 from .workflow import OVERRIDES_SCHEMA, apply_overrides
 
-AUTONOMY = ("supervised", "gated", "unattended")
+AUTONOMY = ("supervised", "gated", "delegated", "unattended")
 
 CORE_SCHEMA: Mapping[str, Field] = {
     "schema": Field("int", required=True, minimum=1),
@@ -34,7 +34,13 @@ CORE_SCHEMA: Mapping[str, Field] = {
             "verify_cycles": Field("int", default=3, minimum=1),
             "tokens_per_item": Field("int", default=400_000, minimum=1),
             "state_file_mb": Field("int", default=5, minimum=1),
+            "run_minutes": Field("int", default=120, minimum=1),
+            "run_tool_calls": Field("int", default=500, minimum=1),
         },
+    ),
+    "escalation": Field(
+        "section",
+        children={"park_after": Field("duration", default="24h")},
     ),
     "models": Field("map", default={}, item=Field("str")),
     "messaging": Field(
@@ -169,7 +175,7 @@ def init_project(root: Path, domain: Domain, project: str | None = None) -> Layo
 
 
 #: Kept out of the state folder's own git history: the lock and caches.
-STATE_GITIGNORE = ".lock\n.index.sqlite\n.*.tmp\n"
+STATE_GITIGNORE = ".lock\n.index.sqlite\n.run.json\n.*.tmp\n"
 
 
 def init_state_repo(layout: Layout) -> bool:

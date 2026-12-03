@@ -88,7 +88,7 @@ def fresh(tmp_path: Path, domain: Domain, name: str = "restored") -> Layout:
 
 def test_init_makes_the_state_folder_its_own_repository(layout: Layout) -> None:
     assert (layout.state / ".git").is_dir()
-    assert (layout.state / ".gitignore").read_text() == ".lock\n.index.sqlite\n.*.tmp\n"
+    assert (layout.state / ".gitignore").read_text() == ".lock\n.index.sqlite\n.run.json\n.*.tmp\n"
     top = subprocess.run(
         ["git", "-C", str(layout.state), "rev-parse", "--show-toplevel"],
         check=True,

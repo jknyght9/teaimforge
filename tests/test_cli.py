@@ -104,6 +104,16 @@ def test_every_core_command_is_registered(app: App) -> None:
         "msg send",
         "msg state",
         "insight add",
+        "autonomy show",
+        "autonomy set",
+        "go",
+        "run start",
+        "run status",
+        "run end",
+        "inbox",
+        "escalation raise",
+        "escalation resolve",
+        "budget report",
         "hook identity",
         "hook lane-guard",
     ]
@@ -460,3 +470,87 @@ def test_parents_on_the_command_line(
     assert shown[-2:] == ["Children:", "  WID-0001 — In it — INTAKE"]
     code, doc = run(app, capsys, "new", "widget", "Bad", "--box", "WID-0002")
     assert (code, doc["error"]["reason"]) == (1, "parent_type")
+
+
+# ------------------------------------------------------------------ autonomy and runs
+
+
+def test_a_supervised_run_from_the_command_line(  # noqa: PLR0915 - one story, end to end
+    project: Path, app: App, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(app, capsys, "new", "widget", "Login")
+    code, out, _ = text(app, capsys, "autonomy", "show")
+    assert (code, out) == (0, "The project runs gated.\n")
+    as_role(monkeypatch, "orchestrator")
+    code, out, _ = text(app, capsys, "autonomy", "set", "supervised", "--note", "new project")
+    assert out == "The project now runs supervised.\n"
+    code, out, _ = text(app, capsys, "run", "start")
+    assert code == 0
+    assert out.startswith("Started run_")
+    assert "  WID-0001 — Login — INTAKE → BUILD, PARKED, ABANDONED" in out
+    assert out.endswith("Nothing is waiting on the operator.\n")
+    as_role(monkeypatch, "developer")
+    code, _, err = text(app, capsys, "move", "WID-0001", "BUILD")
+    assert code == 2
+    assert "needs the operator's go-ahead" in err
+    code, out, _ = text(app, capsys, "run", "status")
+    assert "Budget: " in out and "tool calls" in out
+    assert "waiting on escalation esc_" in out
+    assert "Waiting on the operator (1):" in out
+    code, out, _ = text(app, capsys, "inbox")
+    assert out.startswith("No gates to rule.\nEscalations (1):\n  esc_")
+    code, out, _ = text(app, capsys, "budget", "report", "WID-0001", "--tokens", "500000")
+    assert out.startswith("Recorded 500000 tokens on WID-0001. WARNING: WID-0001 has used")
+    code, out, _ = text(
+        app, capsys, "escalation", "raise", "dep:WID-0001", "--reason", "need a lib"
+    )
+    assert out.startswith("Escalated esc_")
+    as_role(monkeypatch, "operator")
+    code, out, _ = text(app, capsys, "go", "WID-0001", "--to", "BUILD", "--channel", "slack")
+    assert out == "Go-ahead given: WID-0001 — Login may make its move to BUILD.\n"
+    code, out, _ = text(app, capsys, "go", "WID-0001")
+    assert out.endswith("may make its next move.\n")
+    code, doc = run(app, capsys, "inbox")
+    dep = next(e for e in doc["escalations"] if e["subject"] == "dep:WID-0001")
+    code, out, _ = text(app, capsys, "escalation", "resolve", dep["id"], "--note", "approved")
+    assert out == f"Resolved {dep['id']}: approved\n"
+    as_role(monkeypatch, "developer")
+    code, out, _ = text(app, capsys, "move", "WID-0001", "BUILD")
+    assert code == 0
+    as_role(monkeypatch, "orchestrator")
+    code, out, _ = text(app, capsys, "autonomy", "set", "supervised", "--item", "WID-0001")
+    assert out == "WID-0001 now runs supervised.\n"
+    code, out, _ = text(app, capsys, "autonomy", "show", "--item", "WID-0001")
+    assert out == "WID-0001 runs supervised.\n"
+    as_role(monkeypatch, "operator")
+    code, out, _ = text(app, capsys, "autonomy", "set", "gated")
+    code, out, _ = text(app, capsys, "autonomy", "show")
+    assert out == "The project runs gated.\nWID-0001 is held at supervised.\n"
+    code, out, _ = text(app, capsys, "autonomy", "show", "--item", "WID-0001")
+    assert out == "WID-0001 runs supervised (held below the project's gated).\n"
+    code, out, _ = text(app, capsys, "run", "end", "done", "--note", "first pass")
+    assert out.startswith("Ended run_") and out.endswith(": done.\n")
+    code, out, _ = text(app, capsys, "run", "status")
+    assert out.startswith("No run is open (gated).\n")
+    code, out, _ = text(app, capsys, "inbox")
+    assert out.startswith("No gates to rule.\nEscalations (1):")  # the token warning stays
+    code, doc = run(app, capsys, "run", "start")
+    assert doc["parked"] == []
+    code, out, _ = text(app, capsys, "run", "start", "--replace")
+    assert out.startswith("Started run_")
+
+
+def test_runs_with_nothing_open(
+    project: Path, app: App, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, out, _ = text(app, capsys, "run", "status")
+    assert out == (
+        "No run is open (gated).\nOpen items:\n  No open items.\n"
+        "Nothing is waiting on the operator.\n"
+    )
+    _, out, _ = text(app, capsys, "inbox")
+    assert out == "No gates to rule.\nNo escalations.\n"
+    run(app, capsys, "new", "widget", "W")
+    run(app, capsys, "gate", "open", "G2", "WID-0001", "--summary", "Ship?")
+    _, out, _ = text(app, capsys, "inbox")
+    assert out.startswith("Gates to rule (1):\n  WID-0001:G2:1")

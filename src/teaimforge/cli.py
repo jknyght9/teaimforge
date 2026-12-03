@@ -28,10 +28,12 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from .archive import Archiver, kept_dir
+from .autonomy import INHERIT, LEVELS, Autonomy, Level
 from .backup import Backups
 from .config import init_project, load_config
 from .domain import Domain
 from .errors import ExitCode, ForgeError
+from .escalations import Escalations
 from .events import EventStore
 from .findings import RESOLUTIONS, Findings
 from .gates import CHANNELS, Gate, Gates
@@ -47,6 +49,8 @@ from .messages import Messages
 from .migrate import Migrator, Plan
 from .output import Output
 from .paths import Layout, find_root
+from .runs import OUTCOMES as RUN_OUTCOMES
+from .runs import Runs
 from .views import describe_item
 from .walls import lane_guard_hook
 
@@ -56,7 +60,18 @@ _DASH = " — "
 
 #: Commands that run without a pinned identity: they write no events.
 NO_IDENTITY = frozenset(
-    {"init", "verify", "show", "list", "gate list", "hook identity", "hook lane-guard"}
+    {
+        "init",
+        "verify",
+        "show",
+        "list",
+        "gate list",
+        "hook identity",
+        "hook lane-guard",
+        "autonomy show",
+        "run status",
+        "inbox",
+    }
 )
 #: Commands that write nothing when given ``--check``.
 CHECK_ONLY = frozenset({"ledger", "migrate"})
@@ -358,6 +373,45 @@ class _Builders:
         p.add_argument("state", choices=MSG_STATES)
         p.add_argument("--until", metavar="TIMESTAMP", help="required with snoozed")
 
+    def autonomy_show(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("--item", metavar="ID", help="an item's level instead of the project's")
+
+    def autonomy_set(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("level", choices=(*LEVELS, INHERIT), metavar="LEVEL", help=", ".join(LEVELS))
+        p.add_argument("--item", metavar="ID", help="hold one item lower (inherit releases it)")
+        p.add_argument("--channel", choices=CHANNELS, help="where the decision was made")
+        p.add_argument("--note")
+
+    def go(self, p: argparse.ArgumentParser) -> None:
+        _id(p)
+        p.add_argument("--to", metavar="STATE", help="only this move (default: its next move)")
+        p.add_argument("--channel", choices=CHANNELS, help="where the decision was made")
+        p.add_argument("--note")
+
+    def run_start(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--replace", action="store_true", help="end a run that was cut off, then start"
+        )
+
+    def run_end(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("outcome", choices=RUN_OUTCOMES)
+        p.add_argument("--note")
+
+    def esc_raise(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "subject", help="what it is about, e.g. dep:FEAT-0001 (said once per subject)"
+        )
+        p.add_argument("--reason", required=True, help="one line: what the team needs from you")
+        p.add_argument("--item", metavar="ID")
+
+    def esc_resolve(self, p: argparse.ArgumentParser) -> None:
+        _id(p, "escalation", "escalation ID")
+        p.add_argument("--note", required=True)
+
+    def budget_report(self, p: argparse.ArgumentParser) -> None:
+        _id(p)
+        p.add_argument("--tokens", type=int, required=True)
+
     def backup(self, p: argparse.ArgumentParser) -> None:
         p.add_argument(
             "--to", metavar="DIR", help="folder outside the project (default: backup.dir)"
@@ -415,6 +469,47 @@ def _core_commands(app: App) -> list[Command]:
         Command("msg state", "record a message state change", _cmd_msg_state, b.msg_state),
         Command(
             "insight add", "add an insight", _cmd_insight_add, b.insight_add, "record insights"
+        ),
+        Command(
+            "autonomy show",
+            "show the project's autonomy, or an item's",
+            _cmd_autonomy_show,
+            b.autonomy_show,
+            "how much the team does without asking",
+        ),
+        Command(
+            "autonomy set",
+            "change autonomy (lowering is immediate; only the operator raises, at the desk)",
+            _cmd_autonomy_set,
+            b.autonomy_set,
+        ),
+        Command("go", "let a supervised item make its next move (operator)", _cmd_go, b.go),
+        Command(
+            "run start",
+            "open a run: park what went unanswered, then show the work plan",
+            _cmd_run_start,
+            b.run_start,
+            "one wake-up of the team",
+        ),
+        Command("run status", "the open run, its budget and the work plan", _cmd_run_status),
+        Command("run end", "close the open run with its outcome", _cmd_run_end, b.run_end),
+        Command("inbox", "what is waiting on the operator", _cmd_inbox),
+        Command(
+            "escalation raise",
+            "tell the operator the team is blocked on them (said once per subject)",
+            _cmd_esc_raise,
+            b.esc_raise,
+            "raise and resolve escalations",
+        ),
+        Command(
+            "escalation resolve", "close an escalation (operator)", _cmd_esc_resolve, b.esc_resolve
+        ),
+        Command(
+            "budget report",
+            "record tokens spent on an item (advisory)",
+            _cmd_budget_report,
+            b.budget_report,
+            "report spend",
         ),
         Command(
             "hook identity",
@@ -807,6 +902,154 @@ def _cmd_migrate(ctx: Context) -> None:
     ctx.out.result(
         done.as_dict(),
         f"Migrated {describe_plan(done.plan)}. Originals are in {domain.state_dir}/{done.backup}/",
+    )
+
+
+def _channel(ctx: Context) -> str:
+    who = ctx.who()
+    return str(ctx.args.channel or ("tui" if who.session == "tui" else "console"))
+
+
+def _level_line(level: Level) -> str:
+    held = f" (held below the project's {level.project})" if level.level != level.project else ""
+    return f"{level.level}{held}"
+
+
+def _cmd_autonomy_show(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    autonomy = Autonomy(layout, ctx.domain, config=config)
+    level = autonomy.level(ctx.args.item)
+    whose = ctx.args.item or "The project"
+    lines = [f"{whose} runs {_level_line(level)}."]
+    if ctx.args.item is None:
+        lines += [f"{item_id} is held at {held}." for item_id, held in autonomy.held().items()]
+    ctx.out.result({**level.as_dict(), "held_items": autonomy.held()}, "\n".join(lines))
+
+
+def _cmd_autonomy_set(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    level = Autonomy(layout, ctx.domain, ctx.who(), config).set(
+        ctx.args.level, item_id=ctx.args.item, channel=_channel(ctx), note=ctx.args.note
+    )
+    whose = ctx.args.item or "The project"
+    ctx.out.result(level.as_dict(), f"{whose} now runs {_level_line(level)}.")
+
+
+def _cmd_go(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    given = Autonomy(layout, ctx.domain, ctx.who(), config).go(
+        ctx.args.id, to=ctx.args.to, channel=_channel(ctx), note=ctx.args.note
+    )
+    move = f"its move to {given['to']}" if given["to"] else "its next move"
+    ctx.out.result(
+        given, f"Go-ahead given: {given['item']}{_DASH}{given['title']} may make {move}."
+    )
+
+
+def _plan_lines(doc: Mapping[str, Any]) -> list[str]:
+    lines = []
+    for row in doc["plan"]:
+        held = f", held at {row['held']}" if row["held"] else ""
+        waiting = f"; waiting on {', '.join(row['waiting'])}" if row["waiting"] else ""
+        lines.append(
+            f"  {row['id']}{_DASH}{row['title']}{_DASH}{row['state']}{held}"
+            f" → {', '.join(row['next']) or 'nothing'}{waiting}"
+        )
+    return lines or ["  No open items."]
+
+
+def _run_lines(doc: Mapping[str, Any]) -> list[str]:
+    budget = doc.get("budget")
+    if not budget:
+        return []
+    over = f"; PAST BUDGET: {', '.join(budget['warned'])}" if budget["warned"] else ""
+    return [
+        f"Budget: {budget['tool_calls']}/{budget['run_tool_calls']} tool calls, "
+        f"{budget['minutes']}/{budget['run_minutes']} minutes{over}"
+    ]
+
+
+def _waiting_lines(doc: Mapping[str, Any]) -> list[str]:
+    waiting = doc["waiting"]
+    if not waiting:
+        return ["Nothing is waiting on the operator."]
+    return [f"Waiting on the operator ({len(waiting)}):"] + [
+        f"  {e['id']}{_DASH}{e['item'] + _DASH if e['item'] else ''}{e['reason']}" for e in waiting
+    ]
+
+
+def _cmd_run_start(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    doc = Runs(layout, ctx.domain, ctx.who(), config).start(replace=ctx.args.replace)
+    run = doc["run"]
+    lines = [f"Started {run['id']} at {doc['autonomy']['level']}."]
+    lines += [
+        f"Parked {e['item']}{_DASH}{e['title']}: {e['id']} went unanswered." for e in doc["parked"]
+    ]
+    lines += ["Open items:", *_plan_lines(doc), *_waiting_lines(doc)]
+    ctx.out.result(doc, "\n".join(lines))
+
+
+def _cmd_run_status(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    doc = Runs(layout, ctx.domain, config=config).status()
+    run = doc["run"]
+    head = (
+        f"Run {run['id']} is open (started {run['started']}, {doc['autonomy']['level']})."
+        if run
+        else f"No run is open ({doc['autonomy']['level']})."
+    )
+    lines = [head, *_run_lines(doc), "Open items:", *_plan_lines(doc), *_waiting_lines(doc)]
+    ctx.out.result(doc, "\n".join(lines))
+
+
+def _cmd_run_end(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    run = Runs(layout, ctx.domain, ctx.who(), config).end(ctx.args.outcome, ctx.args.note)
+    ctx.out.result(run.as_dict(), f"Ended {run.id}: {run.outcome}.")
+
+
+def _cmd_inbox(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    gates = Gates(layout, ctx.domain, config=config)
+    open_gates = [g for g in gates.all().values() if g.is_open]
+    waiting = Escalations(layout, ctx.domain, config=config).open_ones()
+    titles = _titles(ctx, gates)
+    lines = [f"Gates to rule ({len(open_gates)}):"] if open_gates else ["No gates to rule."]
+    lines += [f"  {_gate_line(g, titles)}" for g in open_gates]
+    lines += [f"Escalations ({len(waiting)}):"] if waiting else ["No escalations."]
+    lines += [f"  {e.label()}" for e in waiting]
+    ctx.out.result(
+        {"gates": [g.as_dict() for g in open_gates], "escalations": [e.as_dict() for e in waiting]},
+        "\n".join(lines),
+    )
+
+
+def _cmd_esc_raise(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    esc = Escalations(layout, ctx.domain, ctx.who(), config).raise_(
+        ctx.args.subject, ctx.args.reason, ctx.args.item
+    )
+    ctx.out.result(esc.as_dict(), f"Escalated {esc.label()}")
+
+
+def _cmd_esc_resolve(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    esc = Escalations(layout, ctx.domain, ctx.who(), config).resolve(
+        ctx.args.escalation, ctx.args.note
+    )
+    ctx.out.result(esc.as_dict(), f"Resolved {esc.id}: {esc.note}")
+
+
+def _cmd_budget_report(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    warning = Runs(layout, ctx.domain, ctx.who(), config).report_tokens(
+        ctx.args.id, ctx.args.tokens
+    )
+    message = f"Recorded {ctx.args.tokens} tokens on {ctx.args.id}."
+    ctx.out.result(
+        {"item": ctx.args.id, "tokens": ctx.args.tokens, "warning": warning},
+        f"{message} WARNING: {warning}" if warning else message,
     )
 
 

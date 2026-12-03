@@ -22,7 +22,7 @@ import os
 import re
 import shlex
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -276,13 +276,42 @@ def _targets(hook_input: Mapping[str, Any], cwd: Path) -> list[tuple[str, Path]]
 
 
 def lane_guard_hook(domain: Domain, hook_input: Mapping[str, Any]) -> HookDecision:
-    """Deny a tool call that crosses a wall, and record the attempt."""
+    """Deny a tool call that crosses a wall, and record the attempt.
+
+    While a run is open, every call is also counted against its budget; passing a
+    budget adds a warning but never changes the decision.
+    """
     cwd_text = hook_input.get("cwd")
     cwd = Path(cwd_text) if isinstance(cwd_text, str) and cwd_text else Path.cwd()
     try:
         layout = find_root(domain, start=cwd)
     except ForgeError:
         return HookDecision()  # not a project of this domain: nothing to guard
+    decision = _guard(domain, layout, hook_input, cwd)
+    warning = _count(domain, layout, hook_input)
+    return replace(decision, warning=warning) if warning else decision
+
+
+def _count(domain: Domain, layout: Layout, hook_input: Mapping[str, Any]) -> str | None:
+    from .runs import count_tool_call  # noqa: PLC0415 - runs imports items, which imports this
+
+    session = hook_input.get("session_id")
+    try:
+        config = load_config(layout, domain).data
+    except ForgeError:
+        config = {}
+    return count_tool_call(
+        domain,
+        layout,
+        config,
+        pin_role(domain, hook_input),
+        session if isinstance(session, str) and session else "hook",
+    )
+
+
+def _guard(
+    domain: Domain, layout: Layout, hook_input: Mapping[str, Any], cwd: Path
+) -> HookDecision:
     targets = _targets(hook_input, cwd)
     if not targets:
         return HookDecision()

@@ -111,6 +111,8 @@ def test_defaults_are_filled(domain: Domain) -> None:
         "verify_cycles": 3,
         "tokens_per_item": 400_000,
         "state_file_mb": 5,
+        "run_minutes": 120,
+        "run_tool_calls": 500,
     }
     assert data["publish"]["kind"] == "none"
     assert data["messaging"]["urgent_escalate_after"] == "2h"
@@ -175,6 +177,7 @@ def test_core_schema_keys_are_documented() -> None:
         "project",
         "autonomy",
         "limits",
+        "escalation",
         "models",
         "messaging",
         "notify",

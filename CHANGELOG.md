@@ -7,6 +7,31 @@ change the API; team plugins should pin one (`teaimforge>=0.19,<0.20`).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-03
+
+Teams can now run on their own at a level the operator chooses, and say when
+they are blocked. No migration is needed; existing projects stay at `gated`.
+
+### Added
+
+- Autonomy levels: `supervised`, `gated` (default), `delegated` and
+  `unattended`, per project, with items held lower. Lowering is immediate;
+  only the operator raises, at the desk. `autonomy show`, `autonomy set`.
+- Go-aheads: at `supervised`, a move needs the operator's `go ID`. A move
+  without one is refused and escalated once.
+- Runs: `run start` parks items whose escalations went unanswered and returns
+  the work plan; `run status`; `run end` with an outcome.
+- Budgets that warn and never stop work: tool calls and minutes per run
+  (counted by the lane-guard hook), and self-reported tokens per item
+  (`budget report`). The hook shows the warning to the user.
+- Retry limits: a domain maps states to `build_attempts` or `verify_cycles`;
+  a move past the limit is refused and escalated (`Domain.entry_limits`).
+- Escalations, said once per subject: `escalation raise`, `escalation
+  resolve`, and `inbox` for everything waiting on the operator. An
+  escalation left unanswered past `escalation.park_after` parks its item.
+- Config: `limits.run_minutes`, `limits.run_tool_calls`,
+  `escalation.park_after`. Events: `run`, `autonomy`, `go`, `escalation`.
+
 ## [0.19.0] - 2026-12-02
 
 First public release. Earlier versions were carried inside each team plugin as

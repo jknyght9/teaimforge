@@ -112,11 +112,12 @@ class HookDecision:
     decision: Literal["allow", "deny"] | None = None
     reason: str | None = None
     updated_input: Mapping[str, Any] | None = None
+    warning: str | None = None  # shown to the user; never changes the decision
 
     def output(self) -> dict[str, Any] | None:
         """The hook's stdout document, or ``None`` to print nothing."""
         if self.decision is None:
-            return None
+            return {"systemMessage": self.warning} if self.warning else None
         specific: dict[str, Any] = {
             "hookEventName": "PreToolUse",
             "permissionDecision": self.decision,
@@ -125,7 +126,10 @@ class HookDecision:
             specific["permissionDecisionReason"] = self.reason
         if self.updated_input is not None:
             specific["updatedInput"] = dict(self.updated_input)
-        return {"hookSpecificOutput": specific}
+        doc: dict[str, Any] = {"hookSpecificOutput": specific}
+        if self.warning:
+            doc["systemMessage"] = self.warning
+        return doc
 
 
 PASS = HookDecision()

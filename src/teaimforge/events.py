@@ -58,6 +58,10 @@ CORE_EVENT_TYPES: tuple[str, ...] = (
     "migrated",
     "backed_up",
     "restored",
+    "run",
+    "autonomy",
+    "go",
+    "escalation",
 )
 
 GENESIS_PREV = "sha256:" + hashlib.sha256(b"").hexdigest()

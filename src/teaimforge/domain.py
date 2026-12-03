@@ -31,6 +31,8 @@ CORE_FRONT_MATTER = ("schema", "id", "title", "type", "state", "created")
 ORCHESTRATOR = "orchestrator"
 OPERATOR = "operator"
 CORE_ROLES: tuple[str, ...] = (ORCHESTRATOR, OPERATOR)
+#: ``limits`` keys that cap how many times an item may enter a state (``entry_limits``).
+ENTRY_LIMITS: tuple[str, ...] = ("build_attempts", "verify_cycles")
 
 
 @dataclass(frozen=True)
@@ -276,6 +278,9 @@ class Domain:
     walls: tuple[Wall, ...] = ()
     archivers: tuple[str, ...] = ()  # team roles that may archive, beside the core roles
     migrations: tuple[Migration, ...] = ()
+    #: state → ``limits`` key: how many times an item may enter that state before
+    #: a move into it is refused and escalated (the operator is never refused).
+    entry_limits: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     config_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
     default_config: str = ""
 
@@ -330,6 +335,17 @@ class Domain:
         if unknown:
             raise ValueError(f"archivers: not domain roles: {', '.join(unknown)}")
         self._check_migrations()
+        self._check_entry_limits()
+
+    def _check_entry_limits(self) -> None:
+        states = {s for wf in self.workflows.values() for s in wf.states}
+        for state, limit in self.entry_limits.items():
+            if state not in states:
+                raise ValueError(f"entry_limits: {state!r} is not a workflow state")
+            if limit not in ENTRY_LIMITS:
+                raise ValueError(
+                    f"entry_limits: {limit!r} is not a limit ({', '.join(ENTRY_LIMITS)})"
+                )
 
     @property
     def all_migrations(self) -> tuple[Migration, ...]:

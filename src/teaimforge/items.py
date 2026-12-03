@@ -25,9 +25,11 @@ from typing import Any
 
 import yaml
 
-from .domain import Domain, ItemType
+from .autonomy import require_go
+from .domain import OPERATOR, Domain, ItemType
 from .errors import ExitCode, ForgeError
-from .events import EventStore
+from .escalations import raise_in
+from .events import EventStore, Transaction
 from .identity import Identity
 from .paths import Layout
 from .schema import Field, validate
@@ -525,6 +527,8 @@ class Items:
             if not decision.allowed:
                 code = ExitCode.USAGE if decision.reason == "unknown_state" else ExitCode.REFUSED
                 raise ForgeError(code, decision.reason, f"{item.label()}: {decision.detail}")
+            self._check_entry_limit(tx, events, who, item, target)
+            go = require_go(tx, events, self.config, who, item, target)
             path = self.file(item)
             front, body = self._read(path)
             data: dict[str, Any] = {"from": current, "to": target}
@@ -532,6 +536,8 @@ class Items:
                 data["note"] = note
             if decision.gate:
                 data["gate"] = decision.gate
+            if go:
+                data["go"] = go
             tx.append(
                 "state",
                 actor=who.role,
@@ -543,6 +549,42 @@ class Items:
             front["state"] = target
             _write_atomic(path, render_front_matter(front, self.domain) + body)
         return replace(item, state=target), current
+
+    def _check_entry_limit(
+        self,
+        tx: Transaction,
+        events: list[dict[str, Any]],
+        who: Identity,
+        item: Item,
+        target: str,
+    ) -> None:
+        """Refuse (and escalate) a move into a state the item has entered too often."""
+        key = self.domain.entry_limits.get(target)
+        if key is None or who.role == OPERATOR:
+            return
+        limit = int((self.config.get("limits") or {}).get(key) or 0)
+        entered = sum(
+            1
+            for e in events
+            if e.get("type") == "state" and e.get("item") == item.id and e["data"]["to"] == target
+        )
+        if not limit or entered < limit:
+            return
+        esc = raise_in(
+            tx,
+            events,
+            who,
+            f"limit:{item.id}:{target}",
+            f"{item.id} has entered {target} {entered} times (limits.{key} is {limit}); "
+            "it needs your decision",
+            item,
+        )
+        raise ForgeError(
+            ExitCode.REFUSED,
+            "limit_reached",
+            f"{item.label()} has entered {target} {entered} times, the limit "
+            f"(limits.{key}); escalated as {esc.id}. Carry on with other work.",
+        )
 
     def _read(self, path: Path) -> tuple[dict[str, Any], str]:
         if not path.is_file():

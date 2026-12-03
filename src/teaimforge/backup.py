@@ -43,7 +43,7 @@ MANIFEST = "BACKUP.json"
 PREFIX = "state"
 SUFFIX = ".tar.gz.age"
 #: Not backed up: the lock, the index cache, and interrupted atomic writes.
-SKIPPED = (".lock", ".index.sqlite")
+SKIPPED = (".lock", ".index.sqlite", ".run.json")
 _RECIPIENT_PREFIXES = ("age1", "ssh-ed25519 ", "ssh-rsa ")
 
 

@@ -451,6 +451,51 @@ It decrypts into a private folder beside it, accepting only regular files under
 the recorded last hash, then moves the folder into place and records
 `restored`. Without `age` installed, both exit 3 (`age_missing`).
 
+### Autonomy, runs and escalation
+
+How much a team does without asking is set per project, and an item can be
+held lower (never higher):
+
+| Level | The team… |
+|---|---|
+| `supervised` | asks before every workflow move: a move needs the operator's go-ahead (`go ID`) |
+| `gated` (default) | works freely between gates; the operator rules every gate |
+| `delegated` | gated, plus standing approvals for routine decisions (not yet built: behaves as gated) |
+| `unattended` | delegated, and wakes on a schedule or a signal (not yet built: behaves as delegated) |
+
+Three rules hold at every level. **Some decisions never delegate:** gates are
+always the operator's, and desk-only gates and item types stay at the desk.
+**Lowering is immediate, raising is not:** the operator or the orchestrator may
+lower autonomy at once; only the operator raises it, and only at the desk.
+**Silence is never consent:** a move waiting on a go-ahead is escalated, and an
+escalation on an item left unanswered for `escalation.park_after` (default 24 h)
+parks the item. Nothing is ever approved by default. Moves to `PARKED` and the
+operator's own moves never need a go-ahead.
+
+A **run** is one wake-up of the team. `run start` (orchestrator or operator)
+parks what went unanswered and returns the work plan: every open item, its
+level, where it may go next and what it waits on. `run end` closes it with an
+outcome (`done`, `blocked`, `budget`, `error`). Starting a run on a schedule or
+a signal is left to the caller (a scheduled task, cron); the core records it.
+
+**Budgets warn; they never stop work.** While a run is open, the lane-guard hook
+counts every tool call in `.run.json` (not committed, not backed up). The first
+time a run passes `limits.run_tool_calls` or `limits.run_minutes`, the core
+records a `budget` event and an escalation, and the hook shows the warning to
+the user; the call still goes through. Tokens cannot be seen by a hook, so
+roles report them (`budget report ID --tokens N`) and passing
+`limits.tokens_per_item` warns the same way.
+
+**Retry limits do stop a loop.** A domain maps states to `build_attempts` or
+`verify_cycles` (`Domain.entry_limits`); a move into such a state beyond its
+limit is refused and escalated. The operator is never refused.
+
+**Escalations** are said once: raising one whose subject is already open records
+nothing new. `inbox` lists what waits on the operator: gates to rule and open
+escalations. A go-ahead resolves the escalation that asked for it; the operator
+resolves others by hand. Delivering escalations to a phone or a chat is the
+notification adapters' job, outside the core.
+
 ### Command line
 
 `teaimforge.cli.App` is the command line every team shares. A team builds one
@@ -469,8 +514,9 @@ APP = App(
 ```
 
 The core supplies `init`, `new`, `move`, `rename`, `assign`, `show`, `list`,
-`ledger`, `reindex`, `archive`, `verify`, `migrate`, `backup`, `restore`, and the
-`gate`, `finding`, `insight`, `msg` and `hook` groups. A team adds commands of
+`ledger`, `reindex`, `archive`, `verify`, `migrate`, `backup`, `restore`, `go`,
+`inbox`, and the `gate`, `finding`, `insight`, `msg`, `autonomy`, `run`,
+`escalation`, `budget` and `hook` groups. A team adds commands of
 its own, or replaces a core one, with `commands=(Command(...),)`. A command
 marked `writes=False` runs without a pinned identity and must write nothing;
 every other command resolves the identity before it does anything, so a
@@ -485,8 +531,9 @@ Unknown keys anywhere are rejected (exit 5), so a typo is never silently ignored
 |---|---|
 | `schema` | Config schema version (2) |
 | `project` | Project name |
-| `autonomy` | `supervised` \| `gated` \| `unattended` |
-| `limits` | Loop and budget limits, and `state_file_mb` (default 5), the largest file the state folder takes |
+| `autonomy` | Starting level: `supervised` \| `gated` \| `delegated` \| `unattended` (§ Autonomy, runs and escalation) |
+| `limits` | Retry limits (`build_attempts`, `verify_cycles`), advisory run budgets (`run_minutes` 120, `run_tool_calls` 500, `tokens_per_item`), and `state_file_mb` (default 5), the largest file the state folder takes |
+| `escalation` | `park_after` (default `24h`): how long an escalation on an item waits before the item is parked |
 | `models` | Model per role |
 | `messaging` | Pairs removed from the domain's matrix; urgent escalation time |
 | `notify` | Notification adapters and desk-only gates |
@@ -502,7 +549,7 @@ Codersforge adds `packs`, `checks`, `coverage_min_changed_lines`, `mcp`,
 Core event types: `created`, `renamed`, `state`, `assigned`, `gate_opened`,
 `gate_ruled`, `finding`, `finding_resolved`, `insight`, `msg`, `msg_state`,
 `check_run`, `sync`, `budget`, `wall_violation`, `agent_start`, `agent_stop`,
-`tool_use`, `migrated`, `backed_up`, `restored`. A domain adds its own (Codersforge adds `commit` and `pr`).
+`tool_use`, `migrated`, `backed_up`, `restored`, `run`, `autonomy`, `go`, `escalation`. A domain adds its own (Codersforge adds `commit` and `pr`).
 The envelope, hash chain and write rules are core and identical for every
 domain.
 
@@ -554,6 +601,8 @@ Until 0.19, each domain carried a vendored copy of the core as
 | Insights (renamed from lessons), reserved core names, the team wall | Done (0.17) |
 | Parent links and `children_in`; index and ledger by parent | Done (0.18) |
 | Wider `--at`, walls about an item's content, `publish` config key, binary files in archive and backup | Done (0.19) |
+| Autonomy levels and go-aheads, runs, advisory budgets, retry limits, escalation and parking | Done (0.20) |
+| Standing approvals and signals (`delegated`, `unattended`) | Next |
 | Signed identity for MCP calls | With the MCP server |
 
 ---
