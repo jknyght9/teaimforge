@@ -4,12 +4,12 @@
 
 | | |
 |---|---|
-| Status | Draft v0.1 — internal |
+| Status | Draft — pre-alpha |
 | Date | 2026-11-18 |
 | Maintainer | Jacob Stauffer |
 | First domain | Codersforge (software development) |
 
-teaimforge is the internal core and template for AI team plugins. Each plugin
+teaimforge is the core and template for AI team plugins. Each plugin
 is a team that does one kind of work: it records what everyone does, keeps
 everyone in their lane, and runs autonomously between the operator's decisions,
 over an event-sourced record. A **domain
@@ -508,30 +508,25 @@ domain.
 
 ---
 
-## 4. How a domain gets the core: vendoring
+## 4. How a domain gets the core
 
-teaimforge is internal: it is not published as a package of its own. Each
-domain plugin carries a **vendored copy** of the core inside its own package:
+teaimforge is published on PyPI. A domain plugin depends on it like any other
+package and pins a minor version until 1.0, when the API settles:
 
-```
-codersforge/src/codersforge/_core/      ← copied from teaimforge/src/teaimforge/
-codersforge/src/codersforge/_core/CORE_VERSION   ← core version, source commit, file hashes
-codersforge/tests/core/                  ← the core's tests, imports rewritten
+```toml
+dependencies = ["teaimforge>=0.19,<0.20"]
 ```
 
-- `scripts/vendor.py <domain-repo> <package>` copies the core and its tests,
-  rewrites test imports, and writes `CORE_VERSION`.
-- The core uses only relative imports internally, so the copy works unchanged.
-- The domain's CI runs the core's tests against the vendored copy, so a domain
-  cannot ship a core it has not tested.
-- A domain never edits `_core/`. Changes go to teaimforge first, then are
-  re-vendored. A test in the domain checks `_core/` against `CORE_VERSION`
-  hashes.
+- The domain imports from `teaimforge` and supplies a `Domain`; it never
+  copies or patches the core.
+- teaimforge's CI runs the core's tests on every supported Python; a domain's
+  CI runs its own tests against the pinned core.
+- A core change ships as a teaimforge release first. A domain then raises its
+  pin and adopts the change. While developing both together, install the core
+  from its checkout: `pip install -e ../teaimforge`.
 
-**What "internal" means here.** A public domain plugin is published under its
-own license, and its vendored core is visible in it like the rest of its code.
-teaimforge stays internal as a product and a repository — its roadmap,
-decisions and unreleased work — not as hidden code.
+Until 0.19, each domain carried a vendored copy of the core as
+`<package>._core`. Codersforge 0.1.0 and earlier were built that way.
 
 ---
 
@@ -560,8 +555,6 @@ decisions and unreleased work — not as hidden code.
 | Parent links and `children_in`; index and ledger by parent | Done (0.18) |
 | Wider `--at`, walls about an item's content, `publish` config key, binary files in archive and backup | Done (0.19) |
 | Signed identity for MCP calls | With the MCP server |
-
-The full order, and why, is in `docs/reviews/courseforge-fit.md` §9.
 
 ---
 

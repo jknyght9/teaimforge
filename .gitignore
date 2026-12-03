@@ -8,3 +8,7 @@ build/
 .ruff_cache/
 .pytest_cache/
 .DS_Store
+
+# Private notes and working files, never committed
+CLAUDE.local.md
+.private/

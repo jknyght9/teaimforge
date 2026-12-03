@@ -5,11 +5,28 @@ build-backend = "hatchling.build"
 [project]
 name = "teaimforge"
 dynamic = ["version"]
-description = "Internal core shared by the -forge Claude Code plugins (vendored, not published)"
-requires-python = ">=3.11"
+description = "The core for AI team plugins for Claude Code: event log, workflows, gates, roles and walls"
+readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.11"
 authors = [{ name = "Jacob Stauffer" }]
-classifiers = ["Private :: Do Not Upload"]
+keywords = ["claude-code", "agents", "plugin", "workflow", "event-sourcing"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development :: Libraries :: Application Frameworks",
+    "Typing :: Typed",
+]
 dependencies = ["pyyaml>=6.0"]
 
 [project.optional-dependencies]
@@ -18,15 +35,24 @@ dev = [
     "pytest-cov>=5",
     "ruff>=0.6",
     "mypy>=1.11",
+    "pip-audit>=2.7",
     "types-PyYAML",
     "bandit>=1.7",
 ]
+
+[project.urls]
+Repository = "https://github.com/jknyght9/teaimforge"
+Issues = "https://github.com/jknyght9/teaimforge/issues"
+Changelog = "https://github.com/jknyght9/teaimforge/blob/main/CHANGELOG.md"
 
 [tool.hatch.version]
 path = "src/teaimforge/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/teaimforge"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE"]
 
 [tool.ruff]
 line-length = 100
@@ -39,11 +65,10 @@ ignore = ["PLR2004", "PLR0911", "PLR0912"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S603", "S607", "PLR0913", "PLR0917"]
-"scripts/**" = ["S603", "S607"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "scripts"]
+files = ["src", "tests"]
 python_version = "3.11"
 
 [tool.pytest.ini_options]

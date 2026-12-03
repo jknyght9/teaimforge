@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """teaimforge: the shared core and template for AI team plugins.
 
-This package is vendored into each domain plugin as ``<package>._core``.
-It uses relative imports only, so the copy works unchanged.
+A team plugin depends on it and supplies a ``Domain``: its item types, roles,
+workflows, gates, checks and walls.
 """
 
 __version__ = "0.19.0"
