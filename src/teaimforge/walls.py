@@ -36,6 +36,7 @@ from .paths import Layout, find_root
 
 if TYPE_CHECKING:
     from .items import Item
+    from .runs import Counted
 
 READ, WRITE = "read", "write"
 _ITEM_GROUP = r"(?P<item>[A-Z]+-\d{4,})"
@@ -288,11 +289,13 @@ def lane_guard_hook(domain: Domain, hook_input: Mapping[str, Any]) -> HookDecisi
     except ForgeError:
         return HookDecision()  # not a project of this domain: nothing to guard
     decision = _guard(domain, layout, hook_input, cwd)
-    warning = _count(domain, layout, hook_input)
-    return replace(decision, warning=warning) if warning else decision
+    counted = _count(domain, layout, hook_input)
+    if counted.stop and decision.decision is None:
+        decision = HookDecision("deny", counted.stop)
+    return replace(decision, warning=counted.warning) if counted.warning else decision
 
 
-def _count(domain: Domain, layout: Layout, hook_input: Mapping[str, Any]) -> str | None:
+def _count(domain: Domain, layout: Layout, hook_input: Mapping[str, Any]) -> Counted:
     from .runs import count_tool_call  # noqa: PLC0415 - runs imports items, which imports this
 
     session = hook_input.get("session_id")

@@ -478,13 +478,20 @@ level, where it may go next and what it waits on. `run end` closes it with an
 outcome (`done`, `blocked`, `budget`, `error`). Starting a run on a schedule or
 a signal is left to the caller (a scheduled task, cron); the core records it.
 
-**Budgets warn; they never stop work.** While a run is open, the lane-guard hook
-counts every tool call in `.run.json` (not committed, not backed up). The first
-time a run passes `limits.run_tool_calls` or `limits.run_minutes`, the core
-records a `budget` event and an escalation, and the hook shows the warning to
-the user; the call still goes through. Tokens cannot be seen by a hook, so
-roles report them (`budget report ID --tokens N`) and passing
-`limits.tokens_per_item` warns the same way.
+**Budgets warn by default; the operator can make them hard.** While a run is
+open, the lane-guard hook counts every tool call in `.run.json` (not committed,
+not backed up). The first time a run passes `limits.run_tool_calls` or
+`limits.run_minutes`, the core records a `budget` event and an escalation, and
+the hook shows a warning. Tokens cannot be seen by a hook, so roles report them
+(`budget report ID --tokens N`); passing `limits.tokens_per_item` is recorded
+the same way. What happens next is `limits.budget_mode`:
+
+| `budget_mode` | Past a run budget | Past an item's tokens |
+|---|---|---|
+| `warn` (default) | Work goes on | Work goes on |
+| `enforce` | The hook refuses every further tool call from team roles; the orchestrator stays free to report and end the run, and the next run starts afresh | The team cannot move the item (parking is allowed) until the operator raises the limit or moves it |
+
+The operator is never stopped.
 
 **Retry limits do stop a loop.** A domain maps states to `build_attempts` or
 `verify_cycles` (`Domain.entry_limits`); a move into such a state beyond its
@@ -532,7 +539,7 @@ Unknown keys anywhere are rejected (exit 5), so a typo is never silently ignored
 | `schema` | Config schema version (2) |
 | `project` | Project name |
 | `autonomy` | Starting level: `supervised` \| `gated` \| `delegated` \| `unattended` (§ Autonomy, runs and escalation) |
-| `limits` | Retry limits (`build_attempts`, `verify_cycles`), advisory run budgets (`run_minutes` 120, `run_tool_calls` 500, `tokens_per_item`), and `state_file_mb` (default 5), the largest file the state folder takes |
+| `limits` | Retry limits (`build_attempts`, `verify_cycles`), run budgets (`run_minutes` 120, `run_tool_calls` 500, `tokens_per_item`) and whether they warn or stop work (`budget_mode`: `warn` or `enforce`), and `state_file_mb` (default 5), the largest file the state folder takes |
 | `escalation` | `park_after` (default `24h`): how long an escalation on an item waits before the item is parked |
 | `models` | Model per role |
 | `messaging` | Pairs removed from the domain's matrix; urgent escalation time |
@@ -601,7 +608,7 @@ Until 0.19, each domain carried a vendored copy of the core as
 | Insights (renamed from lessons), reserved core names, the team wall | Done (0.17) |
 | Parent links and `children_in`; index and ledger by parent | Done (0.18) |
 | Wider `--at`, walls about an item's content, `publish` config key, binary files in archive and backup | Done (0.19) |
-| Autonomy levels and go-aheads, runs, advisory budgets, retry limits, escalation and parking | Done (0.20) |
+| Autonomy levels and go-aheads, runs, budgets (warn or enforce), retry limits, escalation and parking | Done (0.20) |
 | Standing approvals and signals (`delegated`, `unattended`) | Next |
 | Signed identity for MCP calls | With the MCP server |
 

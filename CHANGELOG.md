@@ -21,16 +21,19 @@ they are blocked. No migration is needed; existing projects stay at `gated`.
   without one is refused and escalated once.
 - Runs: `run start` parks items whose escalations went unanswered and returns
   the work plan; `run status`; `run end` with an outcome.
-- Budgets that warn and never stop work: tool calls and minutes per run
-  (counted by the lane-guard hook), and self-reported tokens per item
-  (`budget report`). The hook shows the warning to the user.
+- Budgets: tool calls and minutes per run (counted by the lane-guard hook),
+  and self-reported tokens per item (`budget report`). By default they warn
+  and work goes on. With `limits.budget_mode: enforce`, a run past its budget
+  refuses further tool calls from team roles (the orchestrator can still
+  report and end the run), and an item past its tokens cannot be moved by the
+  team until the operator raises the limit. The operator is never stopped.
 - Retry limits: a domain maps states to `build_attempts` or `verify_cycles`;
   a move past the limit is refused and escalated (`Domain.entry_limits`).
 - Escalations, said once per subject: `escalation raise`, `escalation
   resolve`, and `inbox` for everything waiting on the operator. An
   escalation left unanswered past `escalation.park_after` parks its item.
 - Config: `limits.run_minutes`, `limits.run_tool_calls`,
-  `escalation.park_after`. Events: `run`, `autonomy`, `go`, `escalation`.
+  `limits.budget_mode`, `escalation.park_after`. Events: `run`, `autonomy`, `go`, `escalation`.
 
 ## [0.19.0] - 2026-12-02
 

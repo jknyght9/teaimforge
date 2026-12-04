@@ -528,6 +528,7 @@ class Items:
                 code = ExitCode.USAGE if decision.reason == "unknown_state" else ExitCode.REFUSED
                 raise ForgeError(code, decision.reason, f"{item.label()}: {decision.detail}")
             self._check_entry_limit(tx, events, who, item, target)
+            self._check_tokens(tx, events, who, item, target)
             go = require_go(tx, events, self.config, who, item, target)
             path = self.file(item)
             front, body = self._read(path)
@@ -549,6 +550,38 @@ class Items:
             front["state"] = target
             _write_atomic(path, render_front_matter(front, self.domain) + body)
         return replace(item, state=target), current
+
+    def _check_tokens(
+        self,
+        tx: Transaction,
+        events: list[dict[str, Any]],
+        who: Identity,
+        item: Item,
+        target: str,
+    ) -> None:
+        """Under ``limits.budget_mode: enforce``, an item past its tokens stays put."""
+        from .runs import enforcing, item_tokens  # noqa: PLC0415 - runs imports this module
+
+        if who.role == OPERATOR or target == PARKED or not enforcing(self.config):
+            return
+        limit = int((self.config.get("limits") or {}).get("tokens_per_item") or 0)
+        used = item_tokens(events, item.id)
+        if not limit or used <= limit:
+            return
+        esc = raise_in(
+            tx,
+            events,
+            who,
+            f"budget:{item.id}:tokens",
+            f"{item.id} has used {used} tokens, past limits.tokens_per_item ({limit})",
+            item,
+        )
+        raise ForgeError(
+            ExitCode.REFUSED,
+            "budget_exhausted",
+            f"{item.label()} has used {used} tokens, past limits.tokens_per_item ({limit}), "
+            f"and limits.budget_mode is enforce; escalated as {esc.id}. Carry on with other work.",
+        )
 
     def _check_entry_limit(
         self,

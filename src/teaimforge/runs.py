@@ -7,11 +7,18 @@ work plan — every open item, the level it runs at, where it may move next, and
 what it is waiting on. ``run end`` closes the run with its outcome. Starting a
 run on a schedule or a signal is done outside the core (a scheduled task, cron).
 
-Budgets warn; they never stop work. While a run is open, the lane-guard hook
-counts every tool call in ``<state>/.run.json``. The first time a run passes
-``limits.run_tool_calls`` or ``limits.run_minutes``, or an item's reported
-tokens pass ``limits.tokens_per_item``, the core records a ``budget`` event and
-an escalation, and the hook shows the warning; the call still goes through.
+While a run is open, the lane-guard hook counts every tool call in
+``<state>/.run.json``. The first time a run passes ``limits.run_tool_calls`` or
+``limits.run_minutes``, or an item's reported tokens pass
+``limits.tokens_per_item``, the core records a ``budget`` event and an
+escalation, and the hook shows a warning.
+
+``limits.budget_mode`` decides what happens next. ``warn`` (the default): the
+work goes on. ``enforce``: a run past its budget refuses every further tool call
+from the team's roles (the orchestrator stays free to report and end the run;
+the next run starts afresh), and an item past its tokens cannot be moved by the
+team until the operator raises the limit or moves it. The operator is never
+stopped.
 """
 
 from __future__ import annotations
@@ -96,6 +103,18 @@ def open_run(events: Iterable[Mapping[str, Any]]) -> Run | None:
     return found[-1] if found else None
 
 
+def enforcing(config: Mapping[str, Any]) -> bool:
+    return (config.get("limits") or {}).get("budget_mode") == "enforce"
+
+
+def item_tokens(events: Iterable[Mapping[str, Any]], item_id: str) -> int:
+    return sum(
+        int(e["data"].get("tokens", 0))
+        for e in events
+        if e.get("type") == "budget" and e.get("item") == item_id
+    )
+
+
 def _limit(config: Mapping[str, Any], key: str) -> int:
     return int((config.get("limits") or {}).get(key) or DEFAULTS[key])
 
@@ -125,6 +144,14 @@ def _write_counter(layout: Layout, counter: Mapping[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+@dataclass(frozen=True)
+class Counted:
+    """What counting one tool call found: a warning to show, and whether to refuse it."""
+
+    warning: str | None = None
+    stop: str | None = None
+
+
 def count_tool_call(  # noqa: PLR0913, PLR0917 - one hook call's context
     domain: Domain,
     layout: Layout,
@@ -132,19 +159,23 @@ def count_tool_call(  # noqa: PLR0913, PLR0917 - one hook call's context
     role: str | None,
     session: str,
     now: datetime | None = None,
-) -> str | None:
-    """Count one tool call against the open run. Returns a warning the first time
-    a budget is passed; ``None`` otherwise, and when no run is open."""
+) -> Counted:
+    """Count one tool call against the open run.
+
+    The first time a budget is passed, the result carries a warning. Under
+    ``limits.budget_mode: enforce`` every call from a team role after that is
+    refused (``stop``); the orchestrator and the operator are never refused.
+    """
     path = _counter_path(layout)
     if not path.is_file():
-        return None
+        return Counted()
     moment = now or datetime.now(UTC)
     with path.open("r+", encoding="utf-8") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             counter = json.loads(handle.read() or "{}")
         except ValueError:
-            return None
+            return Counted()
         counter["calls"] = int(counter.get("calls", 0)) + 1
         by_role = counter.setdefault("by_role", {})
         who = role or ORCHESTRATOR
@@ -162,8 +193,16 @@ def count_tool_call(  # noqa: PLR0913, PLR0917 - one hook call's context
         handle.seek(0)
         handle.truncate()
         handle.write(json.dumps(counter, sort_keys=True))
+    stop = None
+    if enforcing(config) and warned and who not in (ORCHESTRATOR, OPERATOR):
+        stop = (
+            f"{domain.title}: run {counter['run_id']} is past its budget "
+            f"({', '.join(warned)}) and limits.budget_mode is enforce: work has stopped. "
+            "The orchestrator can report and end the run; the operator can raise the limit."
+        )
     if not passed:
-        return None
+        return Counted(stop=stop)
+    action = "stopped" if enforcing(config) else "warned"
     identity = Identity(who, session)
     store = EventStore(layout, domain)
     texts = []
@@ -184,12 +223,17 @@ def count_tool_call(  # noqa: PLR0913, PLR0917 - one hook call's context
                     "kind": kind,
                     "used": used,
                     "limit": limit,
-                    "action": "warned",
+                    "action": action,
                 },
             )
             raise_in(tx, events, identity, f"budget:{counter['run_id']}:{kind}", text)
             texts.append(text)
-    return f"{domain.title}: " + "; ".join(texts) + ". Work continues; consider ending the run."
+    after = (
+        "Work by the team's roles has stopped (limits.budget_mode is enforce)."
+        if enforcing(config)
+        else "Work continues; consider ending the run."
+    )
+    return Counted(f"{domain.title}: " + "; ".join(texts) + ". " + after, stop)
 
 
 # ------------------------------------------------------------------ the API
@@ -337,11 +381,7 @@ class Runs:
             item = fold(events, self.domain).get(item_id)
             if item is None:
                 raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
-            before = sum(
-                int(e["data"].get("tokens", 0))
-                for e in events
-                if e.get("type") == "budget" and e.get("item") == item_id
-            )
+            before = item_tokens(events, item_id)
             run = open_run(events)
             data: dict[str, Any] = {"action": "tokens", "tokens": tokens}
             if run is not None:
@@ -358,6 +398,8 @@ class Runs:
             if before <= limit < total:
                 text = f"{item.id} has used {total} tokens, past limits.tokens_per_item ({limit})"
                 raise_in(tx, events, who, f"budget:{item.id}:tokens", text, item)
+                if enforcing(self.cfg):
+                    return text + ". The team cannot move it until the operator raises the limit."
                 return text + ". Work continues."
         return None
 

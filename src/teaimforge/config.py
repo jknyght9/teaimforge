@@ -22,6 +22,7 @@ from .versions import CONFIG_SCHEMA_VERSION
 from .workflow import OVERRIDES_SCHEMA, apply_overrides
 
 AUTONOMY = ("supervised", "gated", "delegated", "unattended")
+BUDGET_MODES = ("warn", "enforce")
 
 CORE_SCHEMA: Mapping[str, Field] = {
     "schema": Field("int", required=True, minimum=1),
@@ -36,6 +37,7 @@ CORE_SCHEMA: Mapping[str, Field] = {
             "state_file_mb": Field("int", default=5, minimum=1),
             "run_minutes": Field("int", default=120, minimum=1),
             "run_tool_calls": Field("int", default=500, minimum=1),
+            "budget_mode": Field("enum", default="warn", choices=BUDGET_MODES),
         },
     ),
     "escalation": Field(

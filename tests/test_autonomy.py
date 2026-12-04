@@ -19,7 +19,7 @@ from teaimforge.events import EventStore
 from teaimforge.identity import HookDecision, Identity
 from teaimforge.items import Items
 from teaimforge.paths import Layout
-from teaimforge.runs import RUN_FILE, Runs, count_tool_call, fold_runs
+from teaimforge.runs import RUN_FILE, Counted, Runs, count_tool_call, fold_runs
 from teaimforge.walls import lane_guard_hook
 
 OP = Identity("operator", "console")
@@ -343,17 +343,19 @@ def test_the_plan_shows_what_items_wait_on(layout: Layout, domain: Domain) -> No
 
 def test_budgets_warn_once_and_never_stop(layout: Layout, domain: Domain) -> None:
     config = configure(layout, domain, "limits:\n  run_tool_calls: 2\n  run_minutes: 5\n")
-    assert count_tool_call(domain, layout, config, "developer", "s1") is None  # no run
+    assert count_tool_call(domain, layout, config, "developer", "s1") == Counted()  # no run
     Runs(layout, domain, ORCH, config).start()
-    assert count_tool_call(domain, layout, config, "developer", "s1") is None
-    assert count_tool_call(domain, layout, config, None, "s0") is None
-    warning = count_tool_call(domain, layout, config, "developer", "s1")
+    assert count_tool_call(domain, layout, config, "developer", "s1") == Counted()
+    assert count_tool_call(domain, layout, config, None, "s0") == Counted()
+    counted = count_tool_call(domain, layout, config, "developer", "s1")
+    assert counted.stop is None
+    warning = counted.warning
     assert warning is not None
     assert "3 tool calls (limits.run_tool_calls is 2)" in warning
     assert "Work continues" in warning
-    assert count_tool_call(domain, layout, config, "developer", "s1") is None  # said once
+    assert count_tool_call(domain, layout, config, "developer", "s1") == Counted()  # said once
     later = datetime.now(UTC) + timedelta(minutes=10)
-    late = count_tool_call(domain, layout, config, "verifier", "s2", now=later)
+    late = count_tool_call(domain, layout, config, "verifier", "s2", now=later).warning
     assert late is not None and "minutes (limits.run_minutes is 5)" in late
     budget = [e["data"] for e in events(layout, domain, "budget")]
     assert [(b["kind"], b["action"]) for b in budget] == [
@@ -374,7 +376,7 @@ def test_a_damaged_counter_is_ignored(layout: Layout, domain: Domain) -> None:
     config = configure(layout, domain)
     Runs(layout, domain, ORCH, config).start()
     (layout.state / RUN_FILE).write_text("{not json", encoding="utf-8")
-    assert count_tool_call(domain, layout, config, "developer", "s1") is None
+    assert count_tool_call(domain, layout, config, "developer", "s1") == Counted()
     status = Runs(layout, domain, config=config).status()
     assert status["budget"]["tool_calls"] == 0
 
@@ -415,3 +417,58 @@ def test_the_hook_passes_budget_warnings_on(layout: Layout, domain: Domain) -> N
     denied = HookDecision("deny", "no", warning="careful").output()
     assert denied is not None and denied["systemMessage"] == "careful"
     assert json.dumps(denied)
+
+
+# ------------------------------------------------------------------ enforced budgets
+
+
+def test_budgets_warn_by_default(layout: Layout, domain: Domain) -> None:
+    assert configure(layout, domain)["limits"]["budget_mode"] == "warn"
+
+
+def test_an_enforced_run_budget_stops_the_team(layout: Layout, domain: Domain) -> None:
+    config = configure(layout, domain, "limits:\n  run_tool_calls: 1\n  budget_mode: enforce\n")
+    Runs(layout, domain, ORCH, config).start()
+    assert count_tool_call(domain, layout, config, "developer", "s1") == Counted()
+    passed = count_tool_call(domain, layout, config, "developer", "s1")
+    assert passed.warning is not None and "has stopped" in passed.warning
+    assert passed.stop is not None and "work has stopped" in passed.stop
+    again = count_tool_call(domain, layout, config, "verifier", "s2")
+    assert again.warning is None and again.stop is not None  # refused, said once
+    assert count_tool_call(domain, layout, config, None, "s0") == Counted()  # orchestrator
+    assert count_tool_call(domain, layout, config, "operator", "c") == Counted()
+    [event] = events(layout, domain, "budget")
+    assert event["data"]["action"] == "stopped"
+    doc = {
+        "cwd": str(layout.root),
+        "session_id": "s1",
+        "agent_type": "developer",
+        "tool_name": "Read",
+        "tool_input": {"file_path": str(layout.root / "README.md")},
+    }
+    decision = lane_guard_hook(domain, doc)
+    assert decision.decision == "deny"
+    assert decision.reason is not None and "limits.budget_mode is enforce" in decision.reason
+    main = {k: v for k, v in doc.items() if k != "agent_type"}
+    assert lane_guard_hook(domain, main).decision is None  # the orchestrator's own session
+    Runs(layout, domain, ORCH, config).end("budget")
+    Runs(layout, domain, ORCH, config).start()  # a fresh run, a fresh budget
+    assert lane_guard_hook(domain, doc).decision is None
+
+
+def test_an_enforced_token_budget_holds_the_item(layout: Layout, domain: Domain) -> None:
+    config = configure(layout, domain, "limits:\n  tokens_per_item: 1000\n  budget_mode: enforce\n")
+    item = Items(layout, domain, OP, config).create("widget", "W", {})
+    dev = Items(layout, domain, DEV, config)
+    dev.move(item.id, "BUILD")
+    warning = Runs(layout, domain, DEV, config).report_tokens(item.id, 1500)
+    assert warning is not None and "cannot move it" in warning
+    err = refused(lambda: dev.move(item.id, "ABANDONED", note="x"))
+    assert (err.code, err.reason) == (ExitCode.REFUSED, "budget_exhausted")
+    assert len(Escalations(layout, domain, config=config).open_ones()) == 1  # still said once
+    assert dev.move(item.id, "PARKED", note="over budget")[0].state == "PARKED"
+    assert Items(layout, domain, OP, config).move(item.id, "BUILD")[0].state == "BUILD"
+    raised = {**config, "limits": {**config["limits"], "tokens_per_item": 5000}}
+    assert Items(layout, domain, DEV, raised).move(item.id, "PARKED", note="ok")
+    warned = {**config, "limits": {**config["limits"], "budget_mode": "warn"}}
+    assert Items(layout, domain, DEV, warned).move(item.id, "BUILD")[0].state == "BUILD"

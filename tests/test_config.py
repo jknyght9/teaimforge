@@ -113,6 +113,7 @@ def test_defaults_are_filled(domain: Domain) -> None:
         "state_file_mb": 5,
         "run_minutes": 120,
         "run_tool_calls": 500,
+        "budget_mode": "warn",
     }
     assert data["publish"]["kind"] == "none"
     assert data["messaging"]["urgent_escalate_after"] == "2h"
