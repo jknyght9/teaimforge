@@ -146,11 +146,13 @@ A team may also offer its commands as MCP tools. An MCP call reaches the team's
 server with only its arguments, so the `identity` hook pins the caller another
 way. On every call to one of the team's own tools (`mcp__plugin_<team>_<server>__<tool>`
 from the plugin, or `mcp__<team>__<tool>` configured in the project) it removes
-any `_teaim_identity` the caller put in the arguments and adds its own: the
+any `teaim_identity` the caller put in the arguments and adds its own: the
 pinned role and session, the time, the call's `tool_use_id`, and an HMAC-SHA256
 signature over those, the tool's name and a hash of the other arguments, under
 a key for this session. Agents with no role get the field removed and nothing
-signed.
+signed. The field has no leading underscore because MCP SDKs refuse
+parameter names that start with one; it appears in each tool's schema, and
+whatever a caller puts there is overwritten.
 
 The server calls `identify(domain, layout, tool, args, writes=...)` first in
 every tool. A write needs a valid signature for exactly this call: the same

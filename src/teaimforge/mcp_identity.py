@@ -5,7 +5,7 @@ The command line learns who is calling from the identity hook, which rewrites
 the command to pin the caller's role. An MCP call reaches a team's server with
 only its arguments, so the identity hook does the same job another way: on
 every call to one of this team's MCP tools it removes any identity the caller
-put in the arguments and adds ``_teaim_identity``, signed with HMAC-SHA256
+put in the arguments and adds ``teaim_identity``, signed with HMAC-SHA256
 under a key for this session. The server verifies it before doing anything.
 
 A signature is bound to one call: the tool, a hash of the other arguments, the
@@ -41,7 +41,7 @@ from .events import EventStore, utc_timestamp
 from .identity import _SESSION, HookDecision, Identity
 from .paths import Layout
 
-FIELD = "_teaim_identity"
+FIELD = "teaim_identity"
 KEY_DIR = ".identity"
 WINDOW = 60  # seconds a signature stays valid
 KEY_LIFE = timedelta(days=1)
