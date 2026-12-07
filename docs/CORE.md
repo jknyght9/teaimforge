@@ -138,8 +138,39 @@ opinion, so normal permissions apply. On input it cannot read, it denies.
 
 Limit: the hook sees command text, not the processes it starts, so a script
 that calls the command indirectly inherits the session's environment. Agent
-definitions must keep roles from writing agent definitions, and calls through a
-team's MCP server need their own proof of identity (§ What's next).
+definitions must keep roles from writing agent definitions.
+
+### Signed identity for a team's MCP tools
+
+A team may also offer its commands as MCP tools. An MCP call reaches the team's
+server with only its arguments, so the `identity` hook pins the caller another
+way. On every call to one of the team's own tools (`mcp__plugin_<team>_<server>__<tool>`
+from the plugin, or `mcp__<team>__<tool>` configured in the project) it removes
+any `_teaim_identity` the caller put in the arguments and adds its own: the
+pinned role and session, the time, the call's `tool_use_id`, and an HMAC-SHA256
+signature over those, the tool's name and a hash of the other arguments, under
+a key for this session. Agents with no role get the field removed and nothing
+signed.
+
+The server calls `identify(domain, layout, tool, args, writes=...)` first in
+every tool. A write needs a valid signature for exactly this call: the same
+tool and arguments, at most 60 seconds old, and a `tool_use_id` not seen
+before in the session. Anything else is refused (`identity_missing`,
+`identity_invalid`, `identity_expired`, `identity_replayed`) and recorded as an
+`identity_rejected` event naming the tool, the reason and the role claimed. A
+read-only tool runs without an identity, as read-only commands do. The server
+then calls the same core APIs as the command line with the verified identity,
+so every rule applies unchanged. The operator and the intake role are never
+signed: they act through the console, not through agents.
+
+If the hook is not running, nothing is signed, so every write fails closed.
+Keys are 32 random bytes per session in `<state>/.identity/<session>.key`
+(mode 0600), minted on first use, purged after a day; the folder is not
+committed, not backed up, and walled from every agent role by the core's
+`identity-keys` wall. Every process runs as the same user, so a Bash command
+that reaches a path without naming it could still read a key; the signature
+guards against a missing or misconfigured hook, and the hook's overwrite
+guards against a caller who never sees the key.
 
 ### Items
 
@@ -489,7 +520,7 @@ Core event types: `created`, `renamed`, `state`, `assigned`, `gate_opened`,
 `gate_ruled`, `finding`, `finding_resolved`, `insight`, `msg`, `msg_state`,
 `check_run`, `sync`, `budget`, `wall_violation`, `agent_start`, `agent_stop`,
 `tool_use`, `migrated`, `backed_up`, `restored`, `run`, `autonomy`, `go`,
-`escalation`, `approval`, `signal`. A domain adds its own (Codersforge adds
+`escalation`, `approval`, `signal`, `identity_rejected`. A domain adds its own (Codersforge adds
 `commit` and `pr`).
 
 ### Index
@@ -560,8 +591,8 @@ rewritten.
 ### Private state and backups
 
 `init` makes the state folder a git repository of its own (when git is
-installed), ignoring the lock, the index, the run counter and interrupted
-writes. The product repository ignores the folder, so the two never share
+installed), ignoring the lock, the index, the run counter, signing keys and
+interrupted writes. The product repository ignores the folder, so the two never share
 history.
 
 `backup` (operator only) streams a gzipped tar of the state folder, git history
@@ -671,10 +702,6 @@ Codersforge 0.1.0 and earlier were built that way.
 
 ## 9. What's next
 
-- **Signed identity for MCP calls.** A team's MCP server receives tool calls
-  without the hook input that pins a role, so a call could claim any role. The
-  core will give each session a proof of identity that the hooks attach and the
-  server checks.
 - **Standing items and target times**, for operations teams: responsibilities
   that reopen on a schedule instead of reaching `DONE`, and respond-by and
   resolve-by times that the ledger watches. They come when a team needs them.

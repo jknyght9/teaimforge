@@ -10,8 +10,8 @@ change the API; team plugins should pin one (`teaimforge>=0.19,<0.20`).
 ## [0.21.0] - 2026-12-07
 
 The two upper autonomy levels now mean something: `delegated` uses standing
-approvals, and `unattended` wakes on signals and a schedule. No migration is
-needed.
+approvals, and `unattended` wakes on signals and a schedule. A team's MCP
+tools get signed identity. No migration is needed.
 
 ### Added
 
@@ -29,7 +29,15 @@ needed.
   read-only commands, nothing else; never an agent.
 - `run due`: exit 0 when an unattended team should wake (a signal, or
   `schedule.every`), 1 otherwise.
-- Config: `signals`, `schedule.every`. Events: `approval`, `signal`.
+- Signed identity for a team's own MCP tools: the identity hook strips any
+  identity a caller supplies on the team's MCP tools and adds one signed with
+  a per-session key (HMAC-SHA256, bound to the tool, its arguments, 60
+  seconds and the call's ID). A team's server calls `identify()` first: writes
+  without a valid signature are refused and recorded (`identity_rejected`);
+  read-only tools run without one. Keys live in `<state>/.identity/`, which is
+  not committed, not backed up and walled from every agent role.
+- Config: `signals`, `schedule.every`. Events: `approval`, `signal`,
+  `identity_rejected`.
 
 ## [0.20.0] - 2026-12-03
 

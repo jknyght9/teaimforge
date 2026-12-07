@@ -44,6 +44,7 @@ PREFIX = "state"
 SUFFIX = ".tar.gz.age"
 #: Not backed up: the lock, the index cache, and interrupted atomic writes.
 SKIPPED = (".lock", ".index.sqlite", ".run.json")
+KEYS = ".identity/"  # session keys: never leave the machine
 _RECIPIENT_PREFIXES = ("age1", "ssh-ed25519 ", "ssh-rsa ")
 
 
@@ -145,7 +146,11 @@ class Backups:
             for name in sorted(names):
                 path = Path(top, name)
                 rel = path.relative_to(self.layout.state).as_posix()
-                if rel in SKIPPED or (name.startswith(".") and name.endswith(".tmp")):
+                if (
+                    rel in SKIPPED
+                    or rel.startswith(KEYS)
+                    or (name.startswith(".") and name.endswith(".tmp"))
+                ):
                     continue
                 yield rel, path
 

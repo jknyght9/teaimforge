@@ -11,7 +11,7 @@ from typing import Any
 
 from .errors import ExitCode, ForgeError
 from .schema import Field
-from .versions import RESERVED_PREFIXES, RESERVED_TYPES, TEAM_WALL, VERSIONED
+from .versions import KEYS_WALL, RESERVED_PREFIXES, RESERVED_TYPES, TEAM_WALL, VERSIONED
 from .workflow import BUILTIN_CHECKS, Check, Workflow, gate_kind_of
 
 _NAME = re.compile(r"^[a-z][a-z0-9]*$")
@@ -393,16 +393,28 @@ class Domain:
         )
 
     @property
+    def keys_wall(self) -> Wall:
+        """The core's wall around signing keys: no agent role reads or writes them."""
+        return Wall(
+            KEYS_WALL,
+            (ANY_ROLE,),
+            read=("{state}/.identity/**",),
+            write=("{state}/.identity/**",),
+            reason="signing keys are for the identity hook and the team's MCP server only",
+        )
+
+    @property
     def all_walls(self) -> tuple[Wall, ...]:
-        """The core's team wall, then the team's own walls."""
-        return (self.team_wall, *self.walls)
+        """The core's walls (signing keys, the team's state), then the team's own walls."""
+        return (self.keys_wall, self.team_wall, *self.walls)
 
     def _check_walls(self) -> None:
         names = [w.name for w in self.walls]
         if len(set(names)) != len(names):
             raise ValueError("duplicate wall name")
-        if TEAM_WALL in names:
-            raise ValueError(f"wall name {TEAM_WALL!r} is the core's")
+        for core in (TEAM_WALL, KEYS_WALL):
+            if core in names:
+                raise ValueError(f"wall name {core!r} is the core's")
         known = {*self.all_roles, ANY_ROLE}
         types = {t.name for t in self.item_types}
         for wall in self.walls:

@@ -193,7 +193,7 @@ def init_project(root: Path, domain: Domain, project: str | None = None) -> Layo
 
 
 #: Kept out of the state folder's own git history: the lock and caches.
-STATE_GITIGNORE = ".lock\n.index.sqlite\n.run.json\n.*.tmp\n"
+STATE_GITIGNORE = ".lock\n.index.sqlite\n.run.json\n.identity/\n.*.tmp\n"
 
 
 def init_state_repo(layout: Layout) -> bool:

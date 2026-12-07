@@ -26,3 +26,4 @@ RETIRED_FILES = ("lessons/LESSONS.md",)
 RESERVED_PREFIXES = frozenset({"INSIGHT", "LESSON", "PERSON", "MSG"})
 RESERVED_TYPES = frozenset({"insight", "lesson", "person", "message"})
 TEAM_WALL = "team"
+KEYS_WALL = "identity-keys"

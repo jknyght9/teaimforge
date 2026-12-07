@@ -188,7 +188,12 @@ def identity_hook(domain: Domain, hook_input: Mapping[str, Any]) -> HookDecision
       expansion is denied, with a reason that says how to run it.
     * Everything else passes with no opinion.
     """
-    if hook_input.get("tool_name") != "Bash":
+    tool_name = hook_input.get("tool_name")
+    if isinstance(tool_name, str) and tool_name.startswith("mcp__"):
+        from .mcp_identity import mcp_hook, team_tool  # noqa: PLC0415 - it imports this module
+
+        return mcp_hook(domain, hook_input) if team_tool(domain, tool_name) else PASS
+    if tool_name != "Bash":
         return PASS
     tool_input = hook_input.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, Mapping) else None
