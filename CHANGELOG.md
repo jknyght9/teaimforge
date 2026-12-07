@@ -7,6 +7,30 @@ change the API; team plugins should pin one (`teaimforge>=0.19,<0.20`).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-07
+
+The two upper autonomy levels now mean something: `delegated` uses standing
+approvals, and `unattended` wakes on signals and a schedule. No migration is
+needed.
+
+### Added
+
+- Standing approvals: `approval grant NAME --covers ... --until DATE [--max N/day]`
+  (operator, at the desk), `approval revoke`, `approval list`. An approval
+  covers `gate:KIND=RULING[@TYPE]`, ruled by a team role with
+  `gate rule ID RULING --under NAME`, or `action:NAME` for an action the team
+  declares (`Domain.actions`), asked for with `approval use`. Approvals apply
+  only at `delegated` or `unattended` and never cover desk-only gates,
+  desk-only item types, or rulings that need a review date, party or target.
+- Signals: sources and kinds declared under `signals` in `config.yaml` become
+  an item, an escalation or a wake-up; `signal post`. Repeats of an open
+  item's `--ref` add nothing.
+- The `intake` core role, for cron jobs and CI scripts: posts signals and runs
+  read-only commands, nothing else; never an agent.
+- `run due`: exit 0 when an unattended team should wake (a signal, or
+  `schedule.every`), 1 otherwise.
+- Config: `signals`, `schedule.every`. Events: `approval`, `signal`.
+
 ## [0.20.0] - 2026-12-03
 
 Teams can now run on their own at a level the operator chooses, and say when

@@ -23,6 +23,7 @@ from .workflow import OVERRIDES_SCHEMA, apply_overrides
 
 AUTONOMY = ("supervised", "gated", "delegated", "unattended")
 BUDGET_MODES = ("warn", "enforce")
+SIGNAL_OUTCOMES = ("item", "escalate", "wake")
 
 CORE_SCHEMA: Mapping[str, Field] = {
     "schema": Field("int", required=True, minimum=1),
@@ -40,6 +41,21 @@ CORE_SCHEMA: Mapping[str, Field] = {
             "budget_mode": Field("enum", default="warn", choices=BUDGET_MODES),
         },
     ),
+    "signals": Field(
+        "map",
+        default={},
+        item=Field(
+            "map",
+            item=Field(
+                "section",
+                children={
+                    "becomes": Field("enum", default="wake", choices=SIGNAL_OUTCOMES),
+                    "type": Field("str", nullable=True),
+                },
+            ),
+        ),
+    ),
+    "schedule": Field("section", children={"every": Field("duration", nullable=True)}),
     "escalation": Field(
         "section",
         children={"park_after": Field("duration", default="24h")},

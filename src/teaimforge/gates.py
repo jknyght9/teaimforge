@@ -255,16 +255,29 @@ class Gates:
         review_by: str | None = None,
         party: str | None = None,
         today: date | None = None,
+        under: str | None = None,
     ) -> Gate:
-        """Write ``gate_ruled`` (CONTRACT §7.2). Only the operator; only once."""
+        """Write ``gate_ruled`` (CONTRACT §7.2). Only once.
+
+        The operator rules any gate. A team role may rule one only ``under`` a
+        standing approval that covers it (approvals.py), recorded on the ruling.
+        """
         who = self._who()
-        if who.role != OPERATOR:
+        team = who.role != OPERATOR
+        if team and under is None:
             raise ForgeError(
                 ExitCode.REFUSED,
                 "operator_only",
-                f"only the operator rules on gates; this call runs as {who.role}",
+                f"only the operator rules on gates, or a role under a standing approval "
+                f"(--under NAME); this call runs as {who.role}",
             )
-        if channel not in CHANNELS:
+        if not team and under is not None:
+            raise ForgeError(
+                ExitCode.USAGE, "operator_needs_none", "the operator rules without approvals"
+            )
+        if team:
+            channel = "approval"
+        elif channel not in CHANNELS:
             raise ForgeError(
                 ExitCode.USAGE, "invalid_channel", f"channel is one of {', '.join(CHANNELS)}"
             )
@@ -281,6 +294,8 @@ class Gates:
                     f"{gate_id} was {gate.status()}; open a new {gate.kind} gate to decide again",
                 )
             kind = self._kind(gate.kind)
+            if under is not None and note is None and ruling in kind.note_required:
+                note = f"under standing approval {under}"
             data = self._ruling(
                 kind,
                 gate,
@@ -292,6 +307,12 @@ class Gates:
                 party=party,
                 today=today,
             )
+            if under is not None:
+                from .approvals import use_for_gate  # noqa: PLC0415 - approvals imports gates
+
+                item = fold(events, self.domain).get(gate.item) if gate.item else None
+                use_for_gate(tx, self.domain, self.config, events, who, gate, ruling, item, under)
+                data["approval"] = under
             tx.append(
                 "gate_ruled",
                 actor=who.role,

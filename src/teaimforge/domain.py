@@ -30,7 +30,9 @@ CORE_FRONT_MATTER = ("schema", "id", "title", "type", "state", "created")
 #: operator is the human, and is never taken from an agent definition.
 ORCHESTRATOR = "orchestrator"
 OPERATOR = "operator"
-CORE_ROLES: tuple[str, ...] = (ORCHESTRATOR, OPERATOR)
+#: Cron jobs and CI scripts: may post signals and read, nothing else; never an agent.
+INTAKE = "intake"
+CORE_ROLES: tuple[str, ...] = (ORCHESTRATOR, OPERATOR, INTAKE)
 #: ``limits`` keys that cap how many times an item may enter a state (``entry_limits``).
 ENTRY_LIMITS: tuple[str, ...] = ("build_attempts", "verify_cycles")
 
@@ -281,6 +283,9 @@ class Domain:
     #: state → ``limits`` key: how many times an item may enter that state before
     #: a move into it is refused and escalated (the operator is never refused).
     entry_limits: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    #: Actions the team must not take without a standing approval (``action:NAME``),
+    #: e.g. ``restart-vm``. The core cannot take them; it records the check and the use.
+    actions: tuple[str, ...] = ()
     config_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
     default_config: str = ""
 
@@ -336,6 +341,9 @@ class Domain:
             raise ValueError(f"archivers: not domain roles: {', '.join(unknown)}")
         self._check_migrations()
         self._check_entry_limits()
+        for action in self.actions:
+            if not _ROLE.match(action):
+                raise ValueError(f"action names are lowercase words joined by hyphens: {action!r}")
 
     def _check_entry_limits(self) -> None:
         states = {s for wf in self.workflows.values() for s in wf.states}

@@ -27,11 +27,12 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NoReturn
 
+from .approvals import Approvals
 from .archive import Archiver, kept_dir
 from .autonomy import INHERIT, LEVELS, Autonomy, Level
 from .backup import Backups
 from .config import init_project, load_config
-from .domain import Domain
+from .domain import INTAKE, Domain
 from .errors import ExitCode, ForgeError
 from .escalations import Escalations
 from .events import EventStore
@@ -51,6 +52,7 @@ from .output import Output
 from .paths import Layout, find_root
 from .runs import OUTCOMES as RUN_OUTCOMES
 from .runs import Runs
+from .signals import Signals
 from .views import describe_item
 from .walls import lane_guard_hook
 
@@ -70,9 +72,13 @@ NO_IDENTITY = frozenset(
         "hook lane-guard",
         "autonomy show",
         "run status",
+        "run due",
         "inbox",
+        "approval list",
     }
 )
+#: The only writing command the intake role may run.
+INTAKE_OK = frozenset({"signal post"})
 #: Commands that write nothing when given ``--check``.
 CHECK_ONLY = frozenset({"ledger", "migrate"})
 
@@ -84,7 +90,7 @@ class _Parser(argparse.ArgumentParser):
         raise ForgeError(ExitCode.USAGE, "usage", message)
 
 
-@dataclass(frozen=True)
+@dataclass
 class Context:
     """What a command handler gets: the app, its arguments, output and pinned identity."""
 
@@ -92,6 +98,7 @@ class Context:
     args: argparse.Namespace
     out: Output
     identity: Identity | None = None
+    code: int = 0  # a handler may set a non-error exit code (``run due``)
 
     @property
     def domain(self) -> Domain:
@@ -237,9 +244,15 @@ class App:
             p.set_defaults(command_name=name)
         return parser
 
-    def run(self, args: argparse.Namespace, out: Output) -> None:
+    def run(self, args: argparse.Namespace, out: Output) -> int:
         """Dispatch a parsed command: pin identity first, so a refusal comes before anything."""
         identity = resolve(self.domain) if self.needs_identity(args) else None
+        if identity is not None and identity.role == INTAKE and args.command_name not in INTAKE_OK:
+            raise ForgeError(
+                ExitCode.REFUSED,
+                "intake_only",
+                f"the intake role only posts signals; '{args.command_name}' is not for it",
+            )
         handler = self.handlers.get(args.command_name)
         if handler is None:
             raise ForgeError(
@@ -247,7 +260,9 @@ class App:
                 "not_implemented",
                 f"'{args.command_name}' is not implemented in this release",
             )
-        handler(Context(self, args, out, identity))
+        ctx = Context(self, args, out, identity)
+        handler(ctx)
+        return ctx.code
 
     def main(self, argv: Sequence[str] | None = None) -> int:
         """Entry point. Returns the process exit code."""
@@ -260,7 +275,7 @@ class App:
                 json_mode=getattr(args, "json", False),
                 quiet=getattr(args, "quiet", False),
             )
-            self.run(args, out)
+            code = self.run(args, out)
         except ForgeError as err:
             out.error(err)
             return int(err.code)
@@ -270,7 +285,7 @@ class App:
             detail = f"{type(exc).__name__}: {exc}"
             out.error(ForgeError(ExitCode.INTERNAL, "internal_error", detail))
             return int(ExitCode.INTERNAL)
-        return int(ExitCode.OK)
+        return code
 
 
 # ------------------------------------------------------------------ builders
@@ -339,6 +354,9 @@ class _Builders:
         )
         p.add_argument("--party", help="who a risk is shared with or transferred to")
         p.add_argument("--channel", choices=CHANNELS, help="where the ruling was made")
+        p.add_argument(
+            "--under", metavar="APPROVAL", help="a team role ruling under a standing approval"
+        )
 
     def gate_list(self, p: argparse.ArgumentParser) -> None:
         p.add_argument("--open", action="store_true", help="only gates awaiting a ruling")
@@ -387,6 +405,30 @@ class _Builders:
         p.add_argument("--to", metavar="STATE", help="only this move (default: its next move)")
         p.add_argument("--channel", choices=CHANNELS, help="where the decision was made")
         p.add_argument("--note")
+
+    def approval_grant(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("name", help="a short name, e.g. chore-merges")
+        p.add_argument("--covers", required=True, help="gate:KIND=RULING[@TYPE] or action:NAME")
+        p.add_argument("--until", required=True, metavar="YYYY-MM-DD", help="when it ends")
+        p.add_argument("--max", metavar="N/PERIOD", help="cap, e.g. 5/day (hour, day, week)")
+        p.add_argument("--note")
+        p.add_argument("--channel", choices=CHANNELS, help="where the decision was made")
+
+    def approval_revoke(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("name")
+        p.add_argument("--note")
+        p.add_argument("--channel", choices=CHANNELS, help="where the decision was made")
+
+    def approval_use(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("action", help="a declared action, e.g. restart-vm")
+        p.add_argument("--item", metavar="ID")
+        p.add_argument("--note")
+
+    def signal_post(self, p: argparse.ArgumentParser) -> None:
+        p.add_argument("source", help="as declared under signals in config.yaml")
+        p.add_argument("kind")
+        p.add_argument("--summary", required=True, help="one line")
+        p.add_argument("--ref", help="a link or ID; repeats while its item is open add nothing")
 
     def run_start(self, p: argparse.ArgumentParser) -> None:
         p.add_argument(
@@ -493,6 +535,38 @@ def _core_commands(app: App) -> list[Command]:
         ),
         Command("run status", "the open run, its budget and the work plan", _cmd_run_status),
         Command("run end", "close the open run with its outcome", _cmd_run_end, b.run_end),
+        Command(
+            "run due",
+            "exit 0 if an unattended team should wake now (a signal, or its schedule), else 1",
+            _cmd_run_due,
+        ),
+        Command(
+            "approval grant",
+            "approve a class of routine decisions until a date (operator, at the desk)",
+            _cmd_approval_grant,
+            b.approval_grant,
+            "standing approvals: decisions made once",
+        ),
+        Command(
+            "approval revoke",
+            "end a standing approval now (operator)",
+            _cmd_approval_revoke,
+            b.approval_revoke,
+        ),
+        Command("approval list", "standing approvals and their use", _cmd_approval_list),
+        Command(
+            "approval use",
+            "ask before a declared action; recorded, or refused and escalated",
+            _cmd_approval_use,
+            b.approval_use,
+        ),
+        Command(
+            "signal post",
+            "report something from outside the team (intake, orchestrator, operator)",
+            _cmd_signal_post,
+            b.signal_post,
+            "signals from outside",
+        ),
         Command("inbox", "what is waiting on the operator", _cmd_inbox),
         Command(
             "escalation raise",
@@ -642,6 +716,7 @@ def _cmd_gate_rule(ctx: Context) -> None:
     gate = gates.rule(
         ctx.args.gate,
         ctx.args.ruling,
+        under=ctx.args.under,
         channel=channel,
         target=ctx.args.target,
         note=ctx.args.note,
@@ -1007,6 +1082,74 @@ def _cmd_run_end(ctx: Context) -> None:
     layout, config = ctx.layout()
     run = Runs(layout, ctx.domain, ctx.who(), config).end(ctx.args.outcome, ctx.args.note)
     ctx.out.result(run.as_dict(), f"Ended {run.id}: {run.outcome}.")
+
+
+def _cmd_run_due(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    is_due, why = Signals(layout, ctx.domain, config=config).due()
+    ctx.code = 0 if is_due else 1
+    ctx.out.result({"due": is_due, "why": why}, f"{'Due' if is_due else 'Not due'}: {why}.")
+
+
+def _approval_line(a: Mapping[str, Any]) -> str:
+    cap = f", at most {a['cap']}" if a["cap"] else ""
+    return f"{a['name']}: {a['covers']} until {a['until']}{cap} ({a['status']}, used {a['uses']})"
+
+
+def _cmd_approval_grant(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    approval = Approvals(layout, ctx.domain, ctx.who(), config).grant(
+        ctx.args.name,
+        ctx.args.covers,
+        ctx.args.until,
+        cap=ctx.args.max,
+        note=ctx.args.note,
+        channel=_channel(ctx),
+    )
+    doc = approval.as_dict()
+    ctx.out.result(doc, f"Granted {_approval_line(doc)}")
+
+
+def _cmd_approval_revoke(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    approval = Approvals(layout, ctx.domain, ctx.who(), config).revoke(
+        ctx.args.name, ctx.args.note, channel=_channel(ctx)
+    )
+    ctx.out.result(approval.as_dict(), f"Revoked {approval.name}.")
+
+
+def _cmd_approval_list(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    found = [a.as_dict() for a in Approvals(layout, ctx.domain, config=config).all().values()]
+    lines = [_approval_line(a) for a in found] or ["No standing approvals."]
+    ctx.out.result({"approvals": found}, "\n".join(lines))
+
+
+def _cmd_approval_use(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    approval = Approvals(layout, ctx.domain, ctx.who(), config).use_action(
+        ctx.args.action, item_id=ctx.args.item, note=ctx.args.note
+    )
+    ctx.out.result(
+        {"action": ctx.args.action, "approval": approval.name, "item": ctx.args.item},
+        f"Go ahead: {ctx.args.action} is covered by {approval.name}.",
+    )
+
+
+def _cmd_signal_post(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    data = Signals(layout, ctx.domain, ctx.who(), config).post(
+        ctx.args.source, ctx.args.kind, ctx.args.summary, ctx.args.ref
+    )
+    if "item" in data:
+        then = f"opened {data['item']}"
+    elif "duplicate_of" in data:
+        then = f"already open as {data['duplicate_of']}"
+    elif "escalation" in data:
+        then = f"escalated as {data['escalation']}"
+    else:
+        then = "a run is now due"
+    ctx.out.result(data, f"Signal {data['source']} {data['kind']}: {then}.")
 
 
 def _cmd_inbox(ctx: Context) -> None:

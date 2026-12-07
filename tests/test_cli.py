@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import io
 import json
+from dataclasses import replace
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -110,6 +112,12 @@ def test_every_core_command_is_registered(app: App) -> None:
         "run start",
         "run status",
         "run end",
+        "run due",
+        "approval grant",
+        "approval revoke",
+        "approval list",
+        "approval use",
+        "signal post",
         "inbox",
         "escalation raise",
         "escalation resolve",
@@ -554,3 +562,112 @@ def test_runs_with_nothing_open(
     run(app, capsys, "gate", "open", "G2", "WID-0001", "--summary", "Ship?")
     _, out, _ = text(app, capsys, "inbox")
     assert out.startswith("Gates to rule (1):\n  WID-0001:G2:1")
+
+
+# ------------------------------------------------------------------ approvals and signals
+
+
+def test_approvals_and_signals_from_the_command_line(
+    project: Path, app: App, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = project / ".testforge" / "config.yaml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + "signals:\n  nightly-ci:\n    build_failed: {becomes: item, type: widget}\n"
+        + "    flaky: {becomes: wake}\n  advisories:\n    cve: {becomes: escalate}\n",
+        encoding="utf-8",
+    )
+    soon = (date.today() + timedelta(days=30)).isoformat()
+    _, out, _ = text(app, capsys, "approval", "list")
+    assert out == "No standing approvals.\n"
+    code, out, _ = text(
+        app,
+        capsys,
+        "approval",
+        "grant",
+        "peer-ok",
+        "--covers",
+        "gate:PEER=accept",
+        "--until",
+        soon,
+        "--max",
+        "3/day",
+    )
+    assert (
+        out == f"Granted peer-ok: gate:PEER=accept until {soon}, at most 3/day (active, used 0)\n"
+    )
+    run(app, capsys, "autonomy", "set", "unattended")
+    code, out, _ = text(app, capsys, "run", "due")
+    assert (code, out) == (1, "Not due: no signals waiting and no schedule set.\n")
+    as_role(monkeypatch, "intake")
+    code, out, _ = text(
+        app,
+        capsys,
+        "signal",
+        "post",
+        "nightly-ci",
+        "build_failed",
+        "--summary",
+        "main is red",
+        "--ref",
+        "https://ci/1",
+    )
+    assert out == "Signal nightly-ci build_failed: opened WID-0001.\n"
+    _, out, _ = text(
+        app,
+        capsys,
+        "signal",
+        "post",
+        "nightly-ci",
+        "build_failed",
+        "--summary",
+        "still red",
+        "--ref",
+        "https://ci/1",
+    )
+    assert out == "Signal nightly-ci build_failed: already open as WID-0001.\n"
+    _, out, _ = text(app, capsys, "signal", "post", "advisories", "cve", "--summary", "CVE")
+    assert out.startswith("Signal advisories cve: escalated as esc_")
+    _, out, _ = text(app, capsys, "signal", "post", "nightly-ci", "flaky", "--summary", "flaky")
+    assert out == "Signal nightly-ci flaky: a run is now due.\n"
+    code, _, err = text(app, capsys, "new", "widget", "Sneaky")
+    assert code == 2 and "intake role only posts signals" in err
+    code, out, _ = text(app, capsys, "run", "due")
+    assert (code, out) == (0, "Due: 4 signal(s) waiting, the last nightly-ci flaky.\n")
+    as_role(monkeypatch, "orchestrator")
+    run(app, capsys, "gate", "open", "PEER", "WID-0001", "--summary", "Small fix")
+    code, out, _ = text(
+        app, capsys, "gate", "rule", "WID-0001:PEER:1", "accept", "--under", "peer-ok"
+    )
+    assert code == 0 and out.startswith("Ruled WID-0001:PEER:1")
+    code, _, err = text(app, capsys, "approval", "use", "restart-vm")
+    assert code == 1 and "none declared" in err
+    run(app, capsys, "run", "start")
+    code, out, _ = text(app, capsys, "run", "due")
+    assert code == 1 and out.startswith("Not due: run run_")
+    as_role(monkeypatch, "operator")
+    _, out, _ = text(app, capsys, "approval", "list")
+    assert "(active, used 1)" in out
+    _, out, _ = text(app, capsys, "approval", "revoke", "peer-ok", "--note", "done")
+    assert out == "Revoked peer-ok.\n"
+
+
+def test_using_a_declared_action(
+    tmp_path: Path,
+    domain: Domain,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    labs = make_app(replace(domain, actions=("restart-vm",)))
+    assert labs.main(["--quiet", "init", "--root", str(tmp_path), "--project", "lab"]) == 0
+    monkeypatch.chdir(tmp_path)
+    as_role(monkeypatch, "operator")
+    soon = (date.today() + timedelta(days=30)).isoformat()
+    labs.main(["--quiet", "autonomy", "set", "delegated"])
+    labs.main(
+        ["--quiet", "approval", "grant", "vms", "--covers", "action:restart-vm", "--until", soon]
+    )
+    capsys.readouterr()
+    as_role(monkeypatch, "orchestrator")
+    code, out, _ = text(labs, capsys, "approval", "use", "restart-vm", "--note", "vm3 hung")
+    assert (code, out) == (0, "Go ahead: restart-vm is covered by vms.\n")

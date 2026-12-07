@@ -62,6 +62,8 @@ CORE_EVENT_TYPES: tuple[str, ...] = (
     "autonomy",
     "go",
     "escalation",
+    "approval",
+    "signal",
 )
 
 GENESIS_PREV = "sha256:" + hashlib.sha256(b"").hexdigest()

@@ -460,8 +460,8 @@ held lower (never higher):
 |---|---|
 | `supervised` | asks before every workflow move: a move needs the operator's go-ahead (`go ID`) |
 | `gated` (default) | works freely between gates; the operator rules every gate |
-| `delegated` | gated, plus standing approvals for routine decisions (not yet built: behaves as gated) |
-| `unattended` | delegated, and wakes on a schedule or a signal (not yet built: behaves as delegated) |
+| `delegated` | gated, plus standing approvals for routine decisions (§ Standing approvals and signals) |
+| `unattended` | delegated, and wakes on a schedule or a signal |
 
 Three rules hold at every level. **Some decisions never delegate:** gates are
 always the operator's, and desk-only gates and item types stay at the desk.
@@ -503,6 +503,40 @@ escalations. A go-ahead resolves the escalation that asked for it; the operator
 resolves others by hand. Delivering escalations to a phone or a chat is the
 notification adapters' job, outside the core.
 
+### Standing approvals and signals
+
+**A standing approval** is a decision the operator makes once, at the desk, for
+a class of routine decisions, until a required expiry (at most a year ahead)
+and optionally under a cap:
+
+```
+approval grant chore-merges --covers "gate:G2=accept@chore" --until 2027-03-01 --max 5/day
+```
+
+It covers `gate:KIND=RULING`, optionally `@TYPE` (a team role then rules such a
+gate with `gate rule ID RULING --under NAME`), or `action:NAME`, an action the
+team declares in `Domain.actions` (the team asks with `approval use NAME`
+before taking it; the core records the use, or refuses and escalates once).
+Approvals apply only to items at `delegated` or `unattended`. They never cover
+a desk-only gate kind, a desk-only item type, or a ruling that needs a review
+date, a party or a revise target. Every use is an `approval` event naming the
+approval; revoking (any channel) is immediate. A team declares no plain-move
+approvals: at `delegated`, moves between gates never needed asking.
+
+**A signal** is something from outside the team that it should react to. The
+operator declares sources and kinds under `signals` in `config.yaml`, and what
+each becomes: an item of a type (a repeated `--ref` while that item is open
+creates nothing new), an escalation, or only a wake-up. Undeclared ones are
+refused. Signals are posted (`signal post SOURCE KIND --summary ... --ref ...`)
+by the **intake** role, for cron jobs and CI scripts, which may post signals
+and run read-only commands, nothing else, and is never an agent; or by the
+orchestrator or the operator.
+
+**Waking up.** The core never runs on its own. `run due` exits 0 when an
+`unattended` team should wake (a signal since the last run started, or
+`schedule.every` since then) and 1 otherwise, so a scheduled task or cron line
+can do `run due && <start the orchestrator>`.
+
 ### Command line
 
 `teaimforge.cli.App` is the command line every team shares. A team builds one
@@ -523,7 +557,7 @@ APP = App(
 The core supplies `init`, `new`, `move`, `rename`, `assign`, `show`, `list`,
 `ledger`, `reindex`, `archive`, `verify`, `migrate`, `backup`, `restore`, `go`,
 `inbox`, and the `gate`, `finding`, `insight`, `msg`, `autonomy`, `run`,
-`escalation`, `budget` and `hook` groups. A team adds commands of
+`escalation`, `budget`, `approval`, `signal` and `hook` groups. A team adds commands of
 its own, or replaces a core one, with `commands=(Command(...),)`. A command
 marked `writes=False` runs without a pinned identity and must write nothing;
 every other command resolves the identity before it does anything, so a
@@ -540,6 +574,8 @@ Unknown keys anywhere are rejected (exit 5), so a typo is never silently ignored
 | `project` | Project name |
 | `autonomy` | Starting level: `supervised` \| `gated` \| `delegated` \| `unattended` (§ Autonomy, runs and escalation) |
 | `limits` | Retry limits (`build_attempts`, `verify_cycles`), run budgets (`run_minutes` 120, `run_tool_calls` 500, `tokens_per_item`) and whether they warn or stop work (`budget_mode`: `warn` or `enforce`), and `state_file_mb` (default 5), the largest file the state folder takes |
+| `signals` | Which sources may post which kinds of signal, and what each becomes: `{becomes: item, type: TYPE}`, `{becomes: escalate}` or `{becomes: wake}` (§ Standing approvals and signals) |
+| `schedule` | `every` (e.g. `6h`, default none): how often an unattended team wakes without a signal |
 | `escalation` | `park_after` (default `24h`): how long an escalation on an item waits before the item is parked |
 | `models` | Model per role |
 | `messaging` | Pairs removed from the domain's matrix; urgent escalation time |
@@ -556,7 +592,7 @@ Codersforge adds `packs`, `checks`, `coverage_min_changed_lines`, `mcp`,
 Core event types: `created`, `renamed`, `state`, `assigned`, `gate_opened`,
 `gate_ruled`, `finding`, `finding_resolved`, `insight`, `msg`, `msg_state`,
 `check_run`, `sync`, `budget`, `wall_violation`, `agent_start`, `agent_stop`,
-`tool_use`, `migrated`, `backed_up`, `restored`, `run`, `autonomy`, `go`, `escalation`. A domain adds its own (Codersforge adds `commit` and `pr`).
+`tool_use`, `migrated`, `backed_up`, `restored`, `run`, `autonomy`, `go`, `escalation`, `approval`, `signal`. A domain adds its own (Codersforge adds `commit` and `pr`).
 The envelope, hash chain and write rules are core and identical for every
 domain.
 
@@ -609,7 +645,8 @@ Until 0.19, each domain carried a vendored copy of the core as
 | Parent links and `children_in`; index and ledger by parent | Done (0.18) |
 | Wider `--at`, walls about an item's content, `publish` config key, binary files in archive and backup | Done (0.19) |
 | Autonomy levels and go-aheads, runs, budgets (warn or enforce), retry limits, escalation and parking | Done (0.20) |
-| Standing approvals and signals (`delegated`, `unattended`) | Next |
+| Standing approvals, signals, the intake role, `run due` | Done (0.21) |
+| Standing items and target times (operations teams) | When Cohortforge or Labforge needs them |
 | Signed identity for MCP calls | With the MCP server |
 
 ---

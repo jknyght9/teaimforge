@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
-from .domain import OPERATOR, ORCHESTRATOR, Domain
+from .domain import INTAKE, OPERATOR, ORCHESTRATOR, Domain
 from .errors import ExitCode, ForgeError
 
 #: Session used when a role is set by hand in a terminal.
@@ -100,7 +100,7 @@ def pin_role(domain: Domain, hook_input: Mapping[str, Any]) -> str | None:
     if not isinstance(agent_type, str):
         return None
     name = agent_type.removeprefix(f"{domain.name}:")
-    if ":" in name or name == OPERATOR:
+    if ":" in name or name in (OPERATOR, INTAKE):
         return None
     return name if name in domain.all_roles else None
 
