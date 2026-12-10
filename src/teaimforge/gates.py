@@ -26,9 +26,6 @@ from .identity import Identity
 from .items import Item, fold, parse_id, refuse_archived
 from .paths import Layout
 
-LOCAL_CHANNELS = ("tui", "console")
-REMOTE_CHANNELS = ("claude-app", "slack", "ntfy", "forge")
-CHANNELS = LOCAL_CHANNELS + REMOTE_CHANNELS
 MAX_SUMMARY = 200
 MAX_NOTE = 2000
 
@@ -277,9 +274,11 @@ class Gates:
             )
         if team:
             channel = "approval"
-        elif channel not in CHANNELS:
+        elif channel not in self.domain.all_channels:
             raise ForgeError(
-                ExitCode.USAGE, "invalid_channel", f"channel is one of {', '.join(CHANNELS)}"
+                ExitCode.USAGE,
+                "invalid_channel",
+                f"channel is one of {', '.join(self.domain.all_channels)}",
             )
         with self.store.transaction() as tx:
             events = list(tx.events())
@@ -342,7 +341,7 @@ class Gates:
                 "invalid_ruling",
                 f"{kind.name} takes {', '.join(kind.rulings)}; got {ruling!r}",
             )
-        if gate.desk_only and channel in REMOTE_CHANNELS:
+        if gate.desk_only and channel in self.domain.remote_channels:
             raise ForgeError(
                 ExitCode.REFUSED,
                 "desk_only",

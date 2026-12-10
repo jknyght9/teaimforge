@@ -244,7 +244,7 @@ def test_revise_on_a_kind_without_targets(items: Items, layout: Layout, domain: 
     assert gates.rule(gate.id, "revise", channel="console").ruling is not None
 
 
-@pytest.mark.parametrize("channel", ["claude-app", "slack", "ntfy", "forge"])
+@pytest.mark.parametrize("channel", ["claude-app", "slack", "ntfy"])
 def test_desk_only_gates_refuse_remote_channels(
     opener: Gates, operator: Gates, channel: str
 ) -> None:

@@ -283,6 +283,7 @@ class Runs:
         if existing is not None:
             self._end(who, existing, "error", "replaced by a new run (the last one was cut off)")
         parked = Escalations(self.layout, self.domain, who, self.cfg).park_overdue(moment)
+        self._escalate_unanswered_urgent(who, moment)
         run_id = "run_" + new_ulid()
         level = level_of(self.store.events(), self.cfg).level
         self.store.append(
@@ -305,6 +306,29 @@ class Runs:
         status = self.status(now=moment)
         status["parked"] = [e.as_dict() for e in parked]
         return status
+
+    def _escalate_unanswered_urgent(self, who: Identity, now: datetime) -> None:
+        """An urgent message not acknowledged within ``messaging.urgent_escalate_after``
+        goes to the operator, once."""
+        from .messages import fold_messages  # noqa: PLC0415 - kept beside its one use
+        from .schema import parse_duration  # noqa: PLC0415
+
+        wait = (self.cfg.get("messaging") or {}).get("urgent_escalate_after") or "2h"
+        limit = parse_duration(wait) or 0
+        with self.store.transaction() as tx:
+            events = list(tx.events())
+            for msg in fold_messages(events).values():
+                if msg.priority != "urgent" or msg.state not in ("sent", "delivered"):
+                    continue
+                if (now - _parse_ts(msg.sent)).total_seconds() < limit:
+                    continue
+                raise_in(
+                    tx,
+                    events,
+                    who,
+                    f"msg:{msg.id}",
+                    f"urgent {msg.kind} from {msg.sender} to {msg.to} unanswered for over {wait}",
+                )
 
     def end(self, outcome: str, note: str | None = None) -> Run:
         who = self._who()

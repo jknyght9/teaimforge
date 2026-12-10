@@ -258,7 +258,7 @@ class Backups:
             for rel, path in self.files():
                 hashes[rel] = _add_file(tar, f"{PREFIX}/{rel}", path)
             manifest = {
-                "forge": self.domain.name,
+                "team": self.domain.name,
                 "created": moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "events": events,
                 "tip": tip,
@@ -347,10 +347,9 @@ class Backups:
         def bad(detail: str) -> ForgeError:
             return ForgeError(ExitCode.DATA, "backup_invalid", detail)
 
-        if manifest.get("forge") != self.domain.name:
-            raise bad(
-                f"the backup is of a {manifest.get('forge')!r} project, not {self.domain.name}"
-            )
+        team = manifest.get("team", manifest.get("forge"))  # "forge" before 0.22
+        if team != self.domain.name:
+            raise bad(f"the backup is of a {team!r} project, not {self.domain.name}")
         files = manifest.get("files")
         if not isinstance(files, dict):
             raise bad(f"{MANIFEST} has no file list")

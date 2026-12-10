@@ -33,8 +33,17 @@ OPERATOR = "operator"
 #: Cron jobs and CI scripts: may post signals and read, nothing else; never an agent.
 INTAKE = "intake"
 CORE_ROLES: tuple[str, ...] = (ORCHESTRATOR, OPERATOR, INTAKE)
-#: ``limits`` keys that cap how many times an item may enter a state (``entry_limits``).
-ENTRY_LIMITS: tuple[str, ...] = ("build_attempts", "verify_cycles")
+#: Where a decision can be made. A team may add remote channels of its own.
+LOCAL_CHANNELS: tuple[str, ...] = ("tui", "console")
+REMOTE_CHANNELS: tuple[str, ...] = ("claude-app", "slack", "ntfy")
+#: The core's own ``limits``; a team adds its own with ``Domain.limits``.
+CORE_LIMITS: tuple[str, ...] = (
+    "tokens_per_item",
+    "state_file_mb",
+    "run_minutes",
+    "run_tool_calls",
+    "budget_mode",
+)
 
 
 @dataclass(frozen=True)
@@ -169,10 +178,20 @@ def _forge_became_publish(config: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _notify_unbuilt_removed(config: dict[str, Any]) -> dict[str, Any]:
+    """Config v2 → v3: ``notify.digest`` and ``notify.adapters`` were never built."""
+    notify = config.get("notify")
+    if not isinstance(notify, dict):
+        return config
+    kept = {k: v for k, v in notify.items() if k not in ("digest", "adapters")}
+    return {**config, "notify": kept}
+
+
 #: Migrations the core itself needs, applied for every team.
 CORE_MIGRATIONS = (
     Migration("events", 1, _lessons_became_insights, "lessons became insights"),
     Migration("config", 1, _forge_became_publish, "the forge section became publish"),
+    Migration("config", 2, _notify_unbuilt_removed, "notify.digest and notify.adapters removed"),
 )
 
 
@@ -280,9 +299,13 @@ class Domain:
     walls: tuple[Wall, ...] = ()
     archivers: tuple[str, ...] = ()  # team roles that may archive, beside the core roles
     migrations: tuple[Migration, ...] = ()
-    #: state → ``limits`` key: how many times an item may enter that state before
-    #: a move into it is refused and escalated (the operator is never refused).
+    #: The team's own ``limits`` settings, added to the core's (e.g. ``verify_cycles``).
+    limits: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
+    #: state → one of the team's integer ``limits``: how many times an item may enter
+    #: that state before a move into it is refused and escalated (never the operator).
     entry_limits: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    #: Remote channels the team adds (e.g. ``forge`` for rulings from a git host).
+    channels: tuple[str, ...] = ()
     #: Actions the team must not take without a standing approval (``action:NAME``),
     #: e.g. ``restart-vm``. The core cannot take them; it records the check and the use.
     actions: tuple[str, ...] = ()
@@ -346,14 +369,27 @@ class Domain:
                 raise ValueError(f"action names are lowercase words joined by hyphens: {action!r}")
 
     def _check_entry_limits(self) -> None:
+        clash = sorted(set(self.limits) & set(CORE_LIMITS))
+        if clash:
+            raise ValueError(f"limits {', '.join(clash)} are the core's")
+        for name, spec in self.limits.items():
+            if not _ROLE.match(name.replace("_", "-")):
+                raise ValueError(f"limit names are lowercase words joined by _: {name!r}")
+            if spec.kind != "int" or spec.default is None:
+                raise ValueError(f"limit {name} must be an int with a default")
         states = {s for wf in self.workflows.values() for s in wf.states}
         for state, limit in self.entry_limits.items():
             if state not in states:
                 raise ValueError(f"entry_limits: {state!r} is not a workflow state")
-            if limit not in ENTRY_LIMITS:
+            if limit not in self.limits:
+                known = ", ".join(self.limits) or "none declared"
                 raise ValueError(
-                    f"entry_limits: {limit!r} is not a limit ({', '.join(ENTRY_LIMITS)})"
+                    f"entry_limits: {limit!r} is not one of the team's limits ({known})"
                 )
+        taken = set(LOCAL_CHANNELS) | set(REMOTE_CHANNELS) | {"approval"}
+        for channel in self.channels:
+            if channel in taken or not _ROLE.match(channel):
+                raise ValueError(f"channel {channel!r} is the core's or not a plain name")
 
     @property
     def all_migrations(self) -> tuple[Migration, ...]:
@@ -391,6 +427,15 @@ class Domain:
             write=("{state}/**",),
             reason=f"{self.state_dir}/ belongs to {self.title}'s own roles",
         )
+
+    @property
+    def remote_channels(self) -> tuple[str, ...]:
+        """Channels away from the desk: the core's and the team's."""
+        return (*REMOTE_CHANNELS, *self.channels)
+
+    @property
+    def all_channels(self) -> tuple[str, ...]:
+        return (*LOCAL_CHANNELS, *self.remote_channels)
 
     @property
     def keys_wall(self) -> Wall:

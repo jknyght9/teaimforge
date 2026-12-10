@@ -98,7 +98,9 @@ DOMAIN = Domain(
     message_rules=(MessageRule(...), ...),
     walls=(Wall(...), ...),
     archivers=("presenter",),  # team roles that may archive
-    entry_limits={"BUILD": "build_attempts"},
+    limits={"verify_cycles": Field("int", default=3, minimum=1)},  # the team's own limits
+    entry_limits={"VERIFY": "verify_cycles"},  # at most 3 passes through VERIFY
+    channels=("forge",),  # remote channels beyond claude-app, slack, ntfy
     actions=("restart-vm",),  # actions that need a standing approval
     event_types=("commit", "pr"),
     config_schema={...},  # config keys beyond the core's
@@ -280,7 +282,7 @@ check (`passing`, default `accept`); revise targets that must be given with
 | Who rules | The operator; or a team role under a standing approval that covers the gate (§ Standing approvals) |
 | How often | Once; deciding again means opening a new gate (`n + 1`) |
 | One at a time | A second gate of the same kind on the same item is refused while the first is open |
-| Desk-only | Refused from a remote channel: `claude-app`, `slack`, `ntfy` or `forge` (exit 2, `desk_only`). The desk is `tui` or `console`. |
+| Desk-only | Refused from a remote channel: `claude-app`, `slack`, `ntfy`, or one the team adds with `Domain.channels` (exit 2, `desk_only`). The desk is `tui` or `console`. |
 
 Desk-only is decided when the gate opens, from the domain's `desk_only`
 baseline plus `config.yaml` `notify.desk_only`. Entries are `KIND` or
@@ -437,8 +439,9 @@ a hook, so roles report them (`budget report ID --tokens N`); passing
 
 The operator is never stopped.
 
-**Retry limits stop a loop.** A domain maps states to `build_attempts` or
-`verify_cycles` (`Domain.entry_limits`); a move into such a state beyond its
+**Retry limits stop a loop.** A team declares its own integer limits
+(`Domain.limits`, which join the `limits` section) and maps states to them
+(`Domain.entry_limits`); a move into such a state beyond its
 limit is refused and escalated. The operator is never refused.
 
 ### Escalations
@@ -567,8 +570,9 @@ of rewriting it.
 ### Migrations
 
 Schema versions live in `teaimforge.versions`: events at 2 (lessons became
-insights), `config.yaml` at 2 (the `forge` section became `publish`; a config
-with both is a DATA error, `config_conflict`), item front-matter at 1. Every
+insights), `config.yaml` at 3 (2: the `forge` section became `publish`, and a
+config with both is a DATA error, `config_conflict`; 3: the never-built
+`notify.digest` and `notify.adapters` were removed), item front-matter at 1. Every
 reader calls `upgrade()` before validating, which applies the core's migrations
 and then the domain's, one step at a time, so the rest of the core only sees
 current records. An older record with no migration path is a DATA error
@@ -665,15 +669,13 @@ ignored.
 | `schema` | Config schema version (2) |
 | `project` | Project name |
 | `autonomy` | Starting level: `supervised`, `gated` (default), `delegated` or `unattended` |
-| `limits` | Retry limits (`build_attempts`, `verify_cycles`); run budgets (`run_minutes` 120, `run_tool_calls` 500) and `tokens_per_item`; `budget_mode` (`warn` or `enforce`); `state_file_mb` (default 5), the largest file the state folder takes |
+| `limits` | The team's own limits (`Domain.limits`), run budgets (`run_minutes` 120, `run_tool_calls` 500) and `tokens_per_item`; `budget_mode` (`warn` or `enforce`); `state_file_mb` (default 5), the largest file the state folder takes |
 | `signals` | Which sources may post which kinds of signal, and what each becomes: `{becomes: item, type: TYPE}`, `{becomes: escalate}` or `{becomes: wake}` |
 | `schedule` | `every` (e.g. `6h`; default none): how often an unattended team wakes without a signal |
 | `escalation` | `park_after` (default `24h`): how long an escalation on an item waits before the item is parked |
-| `models` | Model per role |
-| `messaging` | `pairs_remove` (pairs taken out of the domain's rules) and `urgent_escalate_after` |
-| `notify` | Notification `adapters`, `digest`, `quiet_hours`, and extra `desk_only` gates |
+| `messaging` | `pairs_remove` (pairs taken out of the domain's rules) and `urgent_escalate_after` (default `2h`): an urgent message not acknowledged by then is escalated at the next `run start` |
+| `notify` | What reaches the operator and how (`on`, `slack`, `quiet_hours`; § Notifications), and extra `desk_only` gates |
 | `workflows` | Stricter-only workflow changes for this project |
-| `publish` | Where the team's work is published: adapter `kind`, `repo`, `mode`, `sanitize` (was `forge` before config schema 2) |
 | `backup` | `recipients` (age or SSH public keys) and `dir` for `backup` |
 
 A domain adds its own keys through `config_schema`.

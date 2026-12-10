@@ -185,7 +185,6 @@ class Autonomy:
         note: str | None = None,
     ) -> Level:
         """Change the project's level, or hold an item lower (``inherit`` releases it)."""
-        from .gates import LOCAL_CHANNELS, REMOTE_CHANNELS  # noqa: PLC0415 - gates imports items
         from .items import fold  # noqa: PLC0415 - items imports this module
 
         who = self._who()
@@ -201,7 +200,7 @@ class Autonomy:
             raise ForgeError(
                 ExitCode.USAGE, "invalid_level", f"autonomy is one of {', '.join(choices)}"
             )
-        if channel not in (*LOCAL_CHANNELS, *REMOTE_CHANNELS):
+        if channel not in self.domain.all_channels:
             raise ForgeError(ExitCode.USAGE, "invalid_channel", f"no channel {channel!r}")
         text = note.strip() if note else None
         if text is not None and (not text or len(text) > MAX_NOTE):
@@ -232,7 +231,7 @@ class Autonomy:
                     f"lowering is immediate, but only the operator raises autonomy "
                     f"({before.level} → {after})",
                 )
-            if raising and channel in REMOTE_CHANNELS:
+            if raising and channel in self.domain.remote_channels:
                 raise ForgeError(
                     ExitCode.REFUSED,
                     "desk_only",
@@ -281,7 +280,6 @@ class Autonomy:
         note: str | None = None,
     ) -> dict[str, Any]:
         """The operator lets a supervised item make its next move (to ``to``, or any)."""
-        from .gates import LOCAL_CHANNELS, REMOTE_CHANNELS  # noqa: PLC0415 - gates imports items
         from .items import fold  # noqa: PLC0415 - items imports this module
 
         who = self._who()
@@ -291,7 +289,7 @@ class Autonomy:
                 "operator_only",
                 f"only the operator gives go-aheads; this call runs as {who.role}",
             )
-        if channel not in (*LOCAL_CHANNELS, *REMOTE_CHANNELS):
+        if channel not in self.domain.all_channels:
             raise ForgeError(ExitCode.USAGE, "invalid_channel", f"no channel {channel!r}")
         text = note.strip() if note else None
         if text is not None and (not text or len(text) > MAX_NOTE):
@@ -303,7 +301,10 @@ class Autonomy:
                 raise ForgeError(ExitCode.NOT_FOUND, "item_not_found", f"no item {item_id}")
             if item.archived:
                 raise ForgeError(ExitCode.REFUSED, "item_archived", f"{item.label()} is archived")
-            if item.type in self.domain.desk_only_item_types and channel in REMOTE_CHANNELS:
+            if (
+                item.type in self.domain.desk_only_item_types
+                and channel in self.domain.remote_channels
+            ):
                 raise ForgeError(
                     ExitCode.REFUSED,
                     "desk_only",

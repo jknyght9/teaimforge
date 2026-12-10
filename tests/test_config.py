@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -107,16 +108,16 @@ def test_domain_keys_are_validated(domain: Domain) -> None:
 def test_defaults_are_filled(domain: Domain) -> None:
     data = parse("schema: 1\nproject: x\n", domain)
     assert data["limits"] == {
-        "build_attempts": 5,
-        "verify_cycles": 3,
         "tokens_per_item": 400_000,
         "state_file_mb": 5,
         "run_minutes": 120,
         "run_tool_calls": 500,
         "budget_mode": "warn",
     }
-    assert data["publish"]["kind"] == "none"
     assert data["messaging"]["urgent_escalate_after"] == "2h"
+    assert data["notify"]["on"] == ["gate_opened", "escalation"]
+    assert data["notify"]["slack"] == {"webhook_env": None}
+    assert "publish" not in data and "models" not in data
 
 
 @pytest.mark.parametrize(
@@ -150,7 +151,7 @@ def test_empty_file_reports_missing_keys(domain: Domain) -> None:
 
 def test_newer_schema_is_refused(domain: Domain) -> None:
     with pytest.raises(ForgeError) as exc:
-        parse("schema: 3\nproject: x\n", domain)
+        parse("schema: 4\nproject: x\n", domain)
     assert exc.value.reason == "config_schema_newer"
 
 
@@ -181,11 +182,9 @@ def test_core_schema_keys_are_documented() -> None:
         "signals",
         "schedule",
         "escalation",
-        "models",
         "messaging",
         "notify",
         "workflows",
-        "publish",
         "backup",
     }
 
@@ -210,13 +209,28 @@ def test_find_root_not_found(tmp_path: Path, domain: Domain) -> None:
 
 
 def test_the_forge_section_became_publish(domain: Domain) -> None:
+    publishing = {
+        "publish": Field("section", children={"kind": Field("str"), "repo": Field("str")})
+    }
+    domain = replace(domain, config_schema={**domain.config_schema, **publishing})
     data = parse("schema: 1\nproject: x\nforge:\n  kind: github\n  repo: me/x\n", domain)
     assert data["publish"]["kind"] == "github"
     assert data["publish"]["repo"] == "me/x"
-    assert data["schema"] == 2
+    assert data["schema"] == 3
     with pytest.raises(ForgeError) as exc:
         parse("schema: 1\nproject: x\nforge: {}\npublish: {}\n", domain)
     assert exc.value.reason == "config_conflict"
     with pytest.raises(ForgeError) as exc:
         parse("schema: 2\nproject: x\nforge:\n  kind: github\n", domain)
     assert exc.value.code == ExitCode.DATA
+
+
+def test_unbuilt_notify_settings_are_removed(domain: Domain) -> None:
+    old = (
+        "schema: 2\nproject: x\n"
+        "notify:\n  digest: daily\n  adapters: {}\n  quiet_hours: 22:00-07:00\n"
+    )
+    data = parse(old, domain)
+    assert data["schema"] == 3
+    assert data["notify"]["quiet_hours"] == "22:00-07:00"
+    assert "digest" not in data["notify"] and "adapters" not in data["notify"]

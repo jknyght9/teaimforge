@@ -10,7 +10,7 @@ from __future__ import annotations
 
 EVENT_SCHEMA_VERSION = 2  # 2: lessons became insights
 FRONT_MATTER_SCHEMA_VERSION = 1
-CONFIG_SCHEMA_VERSION = 2  # 2: the forge section became publish
+CONFIG_SCHEMA_VERSION = 3  # 2: forge became publish; 3: notify.digest and adapters went
 
 #: Record kind → (the key holding its version, the current version).
 VERSIONED: dict[str, tuple[str, int]] = {

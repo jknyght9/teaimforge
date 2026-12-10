@@ -37,7 +37,7 @@ from .errors import ExitCode, ForgeError
 from .escalations import Escalations
 from .events import EventStore
 from .findings import RESOLUTIONS, Findings
-from .gates import CHANNELS, Gate, Gates
+from .gates import Gate, Gates
 from .identity import Identity, resolve, run_hook
 from .index import Index, require_type
 from .insights import Insights
@@ -353,7 +353,9 @@ class _Builders:
             "--review-by", metavar="YYYY-MM-DD", help="when an accepted risk is reviewed"
         )
         p.add_argument("--party", help="who a risk is shared with or transferred to")
-        p.add_argument("--channel", choices=CHANNELS, help="where the ruling was made")
+        p.add_argument(
+            "--channel", choices=self.app.domain.all_channels, help="where the ruling was made"
+        )
         p.add_argument(
             "--under", metavar="APPROVAL", help="a team role ruling under a standing approval"
         )
@@ -397,13 +399,17 @@ class _Builders:
     def autonomy_set(self, p: argparse.ArgumentParser) -> None:
         p.add_argument("level", choices=(*LEVELS, INHERIT), metavar="LEVEL", help=", ".join(LEVELS))
         p.add_argument("--item", metavar="ID", help="hold one item lower (inherit releases it)")
-        p.add_argument("--channel", choices=CHANNELS, help="where the decision was made")
+        p.add_argument(
+            "--channel", choices=self.app.domain.all_channels, help="where the decision was made"
+        )
         p.add_argument("--note")
 
     def go(self, p: argparse.ArgumentParser) -> None:
         _id(p)
         p.add_argument("--to", metavar="STATE", help="only this move (default: its next move)")
-        p.add_argument("--channel", choices=CHANNELS, help="where the decision was made")
+        p.add_argument(
+            "--channel", choices=self.app.domain.all_channels, help="where the decision was made"
+        )
         p.add_argument("--note")
 
     def approval_grant(self, p: argparse.ArgumentParser) -> None:
@@ -412,12 +418,16 @@ class _Builders:
         p.add_argument("--until", required=True, metavar="YYYY-MM-DD", help="when it ends")
         p.add_argument("--max", metavar="N/PERIOD", help="cap, e.g. 5/day (hour, day, week)")
         p.add_argument("--note")
-        p.add_argument("--channel", choices=CHANNELS, help="where the decision was made")
+        p.add_argument(
+            "--channel", choices=self.app.domain.all_channels, help="where the decision was made"
+        )
 
     def approval_revoke(self, p: argparse.ArgumentParser) -> None:
         p.add_argument("name")
         p.add_argument("--note")
-        p.add_argument("--channel", choices=CHANNELS, help="where the decision was made")
+        p.add_argument(
+            "--channel", choices=self.app.domain.all_channels, help="where the decision was made"
+        )
 
     def approval_use(self, p: argparse.ArgumentParser) -> None:
         p.add_argument("action", help="a declared action, e.g. restart-vm")

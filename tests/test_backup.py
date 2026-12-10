@@ -278,7 +278,7 @@ def encrypt(tmp_path: Path, public: str, members: dict[str, bytes], name: str = 
 
 def manifest(contents: dict[str, bytes], **extra: Any) -> bytes:
     doc = {
-        "forge": "testforge",
+        "team": "testforge",
         "created": "2026-11-23T23:30:00Z",
         "events": 0,
         "tip": "sha256:" + hashlib.sha256(b"").hexdigest(),
@@ -326,7 +326,7 @@ def test_the_wrong_key_cannot_restore(
     [
         ({"state/events.jsonl": b""}, "has no BACKUP.json"),
         (
-            {"state/events.jsonl": b"", MANIFEST: manifest({"events.jsonl": b""}, forge="other")},
+            {"state/events.jsonl": b"", MANIFEST: manifest({"events.jsonl": b""}, team="other")},
             "the backup is of a 'other' project",
         ),
         ({"state/events.jsonl": b"", MANIFEST: manifest({"events.jsonl": b"x"})}, "recorded hash"),
@@ -370,3 +370,14 @@ def test_entries_outside_the_state_folder_are_refused(
     assert err.reason == "backup_unreadable"
     assert "unexpected entry" in err.detail
     assert not (tmp_path / "escape").exists()
+
+
+def test_backups_made_before_0_22_name_their_team_forge(layout: Layout, domain: Domain) -> None:
+    backups = Backups(layout, domain, OP)
+    old = {"forge": "testforge", "files": {}}
+    with pytest.raises(ForgeError) as caught:
+        backups._check({"forge": "elsewhere", "files": {}}, layout)
+    assert "'elsewhere' project" in caught.value.detail
+    with pytest.raises(ForgeError) as caught:
+        backups._check(old, layout)
+    assert "'elsewhere'" not in caught.value.detail  # the team matched; later checks speak

@@ -7,6 +7,31 @@ change the API; team plugins should pin one (`teaimforge>=0.19,<0.20`).
 
 ## [Unreleased]
 
+A cleaner base for new teams: nothing in the core is specific to one team any
+more, and every setting does something. Run `migrate` once after upgrading.
+
+### Changed
+
+- A team declares its own limits (`Domain.limits`, added to the `limits`
+  section), and `Domain.entry_limits` names one of them. `build_attempts` and
+  `verify_cycles` are no longer core settings.
+- `publish` and `models` are no longer core settings; a team that uses them
+  declares them in its `config_schema`.
+- The `forge` rulings channel is no longer the core's; a team adds remote
+  channels with `Domain.channels`.
+- A backup's manifest names its team under `team` (older backups, which say
+  `forge`, still restore).
+
+### Added
+
+- `messaging.urgent_escalate_after` now works: an urgent message not
+  acknowledged in time is escalated, once, at the next `run start`.
+
+### Removed
+
+- `notify.digest` and `notify.adapters`, which nothing used (config schema 3;
+  `migrate` removes them).
+
 ## [0.21.0] - 2026-12-07
 
 The two upper autonomy levels now mean something: `delegated` uses standing

@@ -20,6 +20,7 @@ from teaimforge.identity import HookDecision, Identity
 from teaimforge.items import Items
 from teaimforge.paths import Layout
 from teaimforge.runs import RUN_FILE, Counted, Runs, count_tool_call, fold_runs
+from teaimforge.schema import Field
 from teaimforge.walls import lane_guard_hook
 
 OP = Identity("operator", "console")
@@ -210,7 +211,11 @@ def test_raising_releases_go_ahead_waits(layout: Layout, domain: Domain) -> None
 
 
 def test_entry_limits_refuse_and_escalate(layout: Layout, domain: Domain) -> None:
-    limited = replace(domain, entry_limits={"BUILD": "build_attempts"})
+    limited = replace(
+        domain,
+        limits={"build_attempts": Field("int", default=5, minimum=1)},
+        entry_limits={"BUILD": "build_attempts"},
+    )
     config = configure(layout, limited, "limits:\n  build_attempts: 2\n")
     item = Items(layout, limited, OP, config).create("widget", "W", {})
     dev = Items(layout, limited, DEV, config)
@@ -227,10 +232,27 @@ def test_entry_limits_refuse_and_escalate(layout: Layout, domain: Domain) -> Non
 
 
 def test_entry_limits_are_checked(domain: Domain) -> None:
+    tries = {"tries": Field("int", default=3, minimum=1)}
     with pytest.raises(ValueError, match="not a workflow state"):
-        replace(domain, entry_limits={"NOWHERE": "build_attempts"})
-    with pytest.raises(ValueError, match="not a limit"):
-        replace(domain, entry_limits={"BUILD": "patience"})
+        replace(domain, limits=tries, entry_limits={"NOWHERE": "tries"})
+    with pytest.raises(ValueError, match="not one of the team's limits"):
+        replace(domain, limits=tries, entry_limits={"BUILD": "patience"})
+    with pytest.raises(ValueError, match="are the core's"):
+        replace(domain, limits={"run_minutes": Field("int", default=1)})
+    with pytest.raises(ValueError, match="must be an int with a default"):
+        replace(domain, limits={"tries": Field("str", default="x")})
+    with pytest.raises(ValueError, match="lowercase words"):
+        replace(domain, limits={"Tries": Field("int", default=1)})
+    with pytest.raises(ValueError, match="the core's or not a plain name"):
+        replace(domain, channels=("slack",))
+    assert replace(domain, channels=("forge",)).remote_channels[-1] == "forge"
+
+
+def test_a_teams_limits_join_the_core_section(layout: Layout, domain: Domain) -> None:
+    team = replace(domain, limits={"tries": Field("int", default=3, minimum=1)})
+    assert configure(layout, team)["limits"]["tries"] == 3
+    assert configure(layout, team, "limits:\n  tries: 7\n")["limits"]["tries"] == 7
+    assert refused(lambda: configure(layout, domain)).reason == "config_unknown_key"
 
 
 # ------------------------------------------------------------------ escalations
@@ -472,3 +494,22 @@ def test_an_enforced_token_budget_holds_the_item(layout: Layout, domain: Domain)
     assert Items(layout, domain, DEV, raised).move(item.id, "PARKED", note="ok")
     warned = {**config, "limits": {**config["limits"], "budget_mode": "warn"}}
     assert Items(layout, domain, DEV, warned).move(item.id, "BUILD")[0].state == "BUILD"
+
+
+def test_unanswered_urgent_messages_are_escalated(layout: Layout, domain: Domain) -> None:
+    from teaimforge.messages import Messages  # noqa: PLC0415
+
+    config = configure(layout, domain, "messaging:\n  urgent_escalate_after: 1h\n")
+    relay = Messages(layout, domain, ORCH, config)
+    urgent = relay.send("verifier", "developer", "finding", "Login echoes", priority="urgent")
+    relay.send("verifier", "developer", "finding", "Later", priority="normal")
+    runs = Runs(layout, domain, ORCH, config)
+    soon = runs.start(now=datetime.now(UTC) + timedelta(minutes=30))
+    assert soon["waiting"] == []
+    runs.end("done")
+    later = runs.start(replace=True, now=datetime.now(UTC) + timedelta(hours=2))
+    [esc] = later["waiting"]
+    assert esc["subject"] == f"msg:{urgent.id}"
+    assert "unanswered for over 1h" in esc["reason"]
+    runs.start(replace=True, now=datetime.now(UTC) + timedelta(hours=3))
+    assert len(Escalations(layout, domain, config=config).open_ones()) == 1  # said once

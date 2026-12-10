@@ -24,6 +24,9 @@ from .workflow import OVERRIDES_SCHEMA, apply_overrides
 AUTONOMY = ("supervised", "gated", "delegated", "unattended")
 BUDGET_MODES = ("warn", "enforce")
 SIGNAL_OUTCOMES = ("item", "escalate", "wake")
+#: What can be sent to the operator, and what is by default.
+NOTIFY_ON = ("gate_opened", "escalation", "budget_stopped", "identity_rejected", "run_ended")
+NOTIFY_DEFAULT = ("gate_opened", "escalation")
 
 CORE_SCHEMA: Mapping[str, Field] = {
     "schema": Field("int", required=True, minimum=1),
@@ -32,8 +35,6 @@ CORE_SCHEMA: Mapping[str, Field] = {
     "limits": Field(
         "section",
         children={
-            "build_attempts": Field("int", default=5, minimum=1),
-            "verify_cycles": Field("int", default=3, minimum=1),
             "tokens_per_item": Field("int", default=400_000, minimum=1),
             "state_file_mb": Field("int", default=5, minimum=1),
             "run_minutes": Field("int", default=120, minimum=1),
@@ -60,7 +61,6 @@ CORE_SCHEMA: Mapping[str, Field] = {
         "section",
         children={"park_after": Field("duration", default="24h")},
     ),
-    "models": Field("map", default={}, item=Field("str")),
     "messaging": Field(
         "section",
         children={
@@ -71,22 +71,15 @@ CORE_SCHEMA: Mapping[str, Field] = {
     "notify": Field(
         "section",
         children={
-            "adapters": Field("map", default={}, item=Field("map", item=Field("str"))),
-            "digest": Field("str", default=None),
+            "on": Field(
+                "list", default=list(NOTIFY_DEFAULT), item=Field("enum", choices=NOTIFY_ON)
+            ),
+            "slack": Field("section", children={"webhook_env": Field("str", default=None)}),
             "quiet_hours": Field("str", default=None),
             "desk_only": Field("list", default=[], item=Field("str")),
         },
     ),
     "workflows": OVERRIDES_SCHEMA,
-    "publish": Field(
-        "section",
-        children={
-            "kind": Field("enum", default="none", choices=("none", "github", "forgejo")),
-            "repo": Field("str", default=None),
-            "mode": Field("enum", default="push", choices=("push", "push+intake")),
-            "sanitize": Field("str", default="none"),
-        },
-    ),
     "backup": Field(
         "section",
         children={
@@ -113,7 +106,11 @@ def schema_for(domain: Domain) -> Field:
     clash = sorted(set(CORE_SCHEMA) & set(domain.config_schema))
     if clash:
         raise ValueError(f"domain {domain.name!r} redefines core config keys: {clash}")
-    return Field("section", children={**CORE_SCHEMA, **domain.config_schema})
+    core = dict(CORE_SCHEMA)
+    if domain.limits:
+        limits = core["limits"]
+        core["limits"] = Field("section", children={**(limits.children or {}), **domain.limits})
+    return Field("section", children={**core, **domain.config_schema})
 
 
 def parse_config(text: str, domain: Domain, path: Path) -> Config:

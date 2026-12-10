@@ -298,10 +298,8 @@ class Approvals:
         channel: str = "console",
         today: date | None = None,
     ) -> Approval:
-        from .gates import REMOTE_CHANNELS  # noqa: PLC0415 - gates imports this module
-
         who = self._operator()
-        if channel in REMOTE_CHANNELS:
+        if channel in self.domain.remote_channels:
             raise ForgeError(
                 ExitCode.REFUSED,
                 "desk_only",
