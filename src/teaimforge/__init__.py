@@ -5,4 +5,4 @@ A team plugin depends on it and supplies a ``Domain``: its item types, roles,
 workflows, gates, checks and walls.
 """
 
-__version__ = "0.21.0"
+__version__ = "0.22.0"

@@ -10,7 +10,10 @@ foundation:
   rules on, findings, insights and messages between roles;
 - pinned role identity and walls that limit what each role may read and write,
   enforced by Claude Code hooks;
-- a command-line engine, a generated ledger, archives of closed items, and
+- autonomy levels, runs and budgets, escalations, standing approvals and
+  signals, with notifications in Claude and Slack;
+- a command-line engine and an MCP server that offers the same commands as
+  typed tools, a generated ledger, archives of closed items, and
   age-encrypted backups with verified restores.
 
 A team plugin supplies everything specific to its field: item types, roles,
@@ -18,10 +21,11 @@ workflows, gates, checks and walls. [Codersforge](https://github.com/jknyght9/co
 a software product team, is the first.
 
 Status: pre-alpha. The API changes between minor versions until 1.0, so a team
-should pin a minor version (`teaimforge>=0.19,<0.20`).
+should pin a minor version (`teaimforge>=0.22,<0.23`).
 
 ```bash
-pip install teaimforge
+pip install 'teaimforge[mcp]'
+teaimforge new-team acme --title "Acme Works"   # a working team plugin to start from
 ```
 
 The design is in [docs/CORE.md](docs/CORE.md).

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# __TITLE__ workflows: the states an item moves through, and what each move needs.
+#
+# Two transitions with the same from and to are alternatives. Every workflow
+# also has PARKED and ABANDONED unless it says `park: false` / `abandon: false`.
+schema: 1
+workflows:
+  task:
+    initial: INTAKE
+    terminal: [DONE, ARCHIVED]
+    transitions:
+      - {from: INTAKE, to: WORK}
+      - {from: WORK, to: REVIEW}
+      - {from: REVIEW, to: DONE, requires: ["gate:REVIEW"]}
+      - {from: REVIEW, to: WORK, requires: ["gate_revise:REVIEW"]}
+      - {from: DONE, to: ARCHIVED, via: archive}
+      - {from: ABANDONED, to: ARCHIVED, via: archive}

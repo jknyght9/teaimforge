@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.21 (pre-alpha; the API may change between minor versions until 1.0) |
+| Version | 0.22 (pre-alpha; the API may change between minor versions until 1.0) |
 | Maintainer | Jacob Stauffer |
 | First team | [Codersforge](https://github.com/jknyght9/codersforge), a software product team |
 
@@ -724,7 +724,7 @@ teaimforge is published on PyPI. A team depends on it like any other package
 and pins a minor version until 1.0, when the API settles:
 
 ```toml
-dependencies = ["teaimforge>=0.21,<0.22"]
+dependencies = ["teaimforge[mcp]>=0.22,<0.23"]
 ```
 
 - The team imports from `teaimforge` and supplies a `Domain`; it never copies
@@ -734,6 +734,15 @@ dependencies = ["teaimforge>=0.21,<0.22"]
 - A core change ships as a teaimforge release first; a team then raises its pin
   and adopts the change. While developing both together, install the core from
   its checkout: `pip install -e ../teaimforge`.
+
+**Starting a team.** `teaimforge new-team NAME --title TITLE` writes a working
+team to start from: a package with a domain (two roles, one item type, a
+workflow with a gate, a wall, a limit), its command line and MCP server, and a
+Claude Code plugin around it: `agents/` (one per role), `hooks/hooks.json`
+(identity and lane-guard on PreToolUse; notify on SessionStart and
+UserPromptSubmit; session-end on SessionEnd), `.mcp.json`, CI and publishing
+workflows, and tests that pass as generated. The plugin's hooks and server run
+the team's command, so the package is installed first (`pipx install NAME`).
 
 Before 0.19, a team carried a vendored copy of the core as `<package>._core`;
 Codersforge 0.1.0 and earlier were built that way.

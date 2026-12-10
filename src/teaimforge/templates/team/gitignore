@@ -1,0 +1,13 @@
+# A project's team state is private and never committed
+.__TEAM__/
+
+__pycache__/
+.venv/
+.DS_Store
+dist/
+build/
+*.egg-info/
+.coverage
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

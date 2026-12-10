@@ -7,6 +7,8 @@ change the API; team plugins should pin one (`teaimforge>=0.19,<0.20`).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-10
+
 A cleaner base for new teams: nothing in the core is specific to one team any
 more, and every setting does something. Run `migrate` once after upgrading.
 
@@ -31,6 +33,9 @@ more, and every setting does something. Run `migrate` once after upgrading.
   holding all but urgent ones. `notify send` and `notify test`; a `notified`
   event records each delivery.
 - `hook session-end` removes the session's signing key.
+- `teaimforge new-team NAME`: a working team plugin to start from (package,
+  domain, workflows, command line, MCP server, agents, hooks, CI), whose tests
+  pass as generated.
 - A team's MCP server, provided by the core (`teaimforge[mcp]`):
   `teaimforge.mcp_server.serve(app)` offers each of the team's commands as a
   typed tool, built from the command's arguments, run in-process under the

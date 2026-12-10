@@ -29,6 +29,9 @@ classifiers = [
 ]
 dependencies = ["pyyaml>=6.0"]
 
+[project.scripts]
+teaimforge = "teaimforge.scaffold:main"
+
 [project.optional-dependencies]
 mcp = ["mcp>=2.3,<3"]
 dev = [
@@ -57,6 +60,7 @@ packages = ["src/teaimforge"]
 include = ["src", "tests", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE"]
 
 [tool.ruff]
+extend-exclude = ["src/teaimforge/templates"]
 line-length = 100
 target-version = "py311"
 src = ["src", "tests"]
@@ -69,6 +73,7 @@ ignore = ["PLR2004", "PLR0911", "PLR0912"]
 "tests/**" = ["S101", "S603", "S607", "PLR0913", "PLR0917"]
 
 [tool.mypy]
+exclude = ["src/teaimforge/templates/"]
 strict = true
 files = ["src", "tests"]
 python_version = "3.11"
@@ -80,6 +85,7 @@ addopts = "--cov=teaimforge --cov-branch --cov-report=term-missing --cov-fail-un
 [tool.coverage.run]
 source = ["teaimforge"]
 branch = true
+omit = ["*/teaimforge/templates/*"]
 
 [tool.bandit]
-exclude_dirs = ["tests"]
+exclude_dirs = ["tests", "src/teaimforge/templates"]

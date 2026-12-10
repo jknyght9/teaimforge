@@ -1,0 +1,23 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|mcp__plugin___TEAM___.*|mcp____TEAM____.*",
+        "hooks": [{ "type": "command", "command": "__TEAM__ hook identity" }]
+      },
+      {
+        "matcher": ".*",
+        "hooks": [{ "type": "command", "command": "__TEAM__ hook lane-guard" }]
+      }
+    ],
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "__TEAM__ hook notify" }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "__TEAM__ hook notify" }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "__TEAM__ hook session-end" }] }
+    ]
+  }
+}
