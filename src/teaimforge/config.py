@@ -25,7 +25,7 @@ AUTONOMY = ("supervised", "gated", "delegated", "unattended")
 BUDGET_MODES = ("warn", "enforce")
 SIGNAL_OUTCOMES = ("item", "escalate", "wake")
 #: What can be sent to the operator, and what is by default.
-NOTIFY_ON = ("gate_opened", "escalation", "budget_stopped", "identity_rejected", "run_ended")
+NOTIFY_ABOUT = ("gate_opened", "escalation", "budget_stopped", "identity_rejected", "run_ended")
 NOTIFY_DEFAULT = ("gate_opened", "escalation")
 
 CORE_SCHEMA: Mapping[str, Field] = {
@@ -71,8 +71,8 @@ CORE_SCHEMA: Mapping[str, Field] = {
     "notify": Field(
         "section",
         children={
-            "on": Field(
-                "list", default=list(NOTIFY_DEFAULT), item=Field("enum", choices=NOTIFY_ON)
+            "about": Field(
+                "list", default=list(NOTIFY_DEFAULT), item=Field("enum", choices=NOTIFY_ABOUT)
             ),
             "slack": Field("section", children={"webhook_env": Field("str", default=None)}),
             "quiet_hours": Field("str", default=None),

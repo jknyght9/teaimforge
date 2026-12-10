@@ -124,6 +124,10 @@ def test_every_core_command_is_registered(app: App) -> None:
         "budget report",
         "hook identity",
         "hook lane-guard",
+        "hook notify",
+        "hook session-end",
+        "notify send",
+        "notify test",
     ]
     assert set(app.handlers) == set(app.command_names())
     assert app.prog == "testforge"

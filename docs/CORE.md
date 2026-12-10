@@ -507,6 +507,29 @@ should wake (a signal since the last run started, or `schedule.every` since
 then) and 1 otherwise, so a scheduled task or a cron line can run
 `run due && <start the orchestrator>`.
 
+### Notifications
+
+A notification tells the operator something is waiting on them. It names the
+item, says what is needed and gives the command to act; it carries no more of
+the record than that. Notifications only inform: a gate is ruled at the desk or
+in Claude, never by replying to a message.
+
+`notify.about` chooses what is sent: by default `gate_opened` and
+`escalation`; also `budget_stopped`, `identity_rejected` and `run_ended`.
+
+| Channel | How |
+|---|---|
+| Claude | Always on. `hook notify`, run on `SessionStart` and `UserPromptSubmit`, shows what is new as a message in the session, once. |
+| Slack | When `notify.slack.webhook_env` names an environment variable holding an incoming-webhook URL (https only). The URL is a secret, so it never goes in `config.yaml`. |
+
+Slack is sent after each writing command finishes, outside the log's lock, with
+a five-second timeout; `notify send` sends on demand and `notify test` checks
+the webhook. A failed send is one line on stderr and is retried by the next
+command; it never fails the command. During `notify.quiet_hours`
+(`HH:MM-HH:MM`, local time; may cross midnight) only urgent notes go out:
+desk-only gates, stopped budgets and refused identities. Each channel records a
+`notified` event listing what it delivered, so nothing is sent twice.
+
 ---
 
 ## 5. The record
@@ -525,7 +548,7 @@ Core event types: `created`, `renamed`, `state`, `assigned`, `gate_opened`,
 `gate_ruled`, `finding`, `finding_resolved`, `insight`, `msg`, `msg_state`,
 `check_run`, `sync`, `budget`, `wall_violation`, `agent_start`, `agent_stop`,
 `tool_use`, `migrated`, `backed_up`, `restored`, `run`, `autonomy`, `go`,
-`escalation`, `approval`, `signal`, `identity_rejected`. A domain adds its own (Codersforge adds
+`escalation`, `approval`, `signal`, `identity_rejected`, `notified`. A domain adds its own (Codersforge adds
 `commit` and `pr`).
 
 ### Index
@@ -643,11 +666,13 @@ APP = App(
 | Autonomy | `autonomy show`, `autonomy set`, `go`, `inbox`, `escalation raise`, `escalation resolve` |
 | Running | `run start`, `run status`, `run end`, `run due`, `budget report` |
 | Approvals and signals | `approval grant`, `approval revoke`, `approval list`, `approval use`, `signal post` |
-| Hooks | `hook identity`, `hook lane-guard` |
+| Notifications | `notify send`, `notify test` |
+| Hooks | `hook identity`, `hook lane-guard`, `hook notify`, `hook session-end` |
 
 `init`, `verify`, `show`, `list`, `gate list`, `autonomy show`, `run status`,
-`run due`, `inbox`, `approval list` and the hooks run without a pinned
-identity and write nothing; every other command resolves the identity before it
+`run due`, `inbox`, `approval list`, `notify send`, `notify test` and the hooks
+run without a pinned identity and write nothing but `notified` and
+`identity_rejected` records; every other command resolves the identity before it
 does anything, so a refusal comes first. The `intake` role may run only those
 and `signal post`. A team adds commands, or replaces a core one, with
 `commands=(Command(...),)`.
@@ -674,7 +699,7 @@ ignored.
 | `schedule` | `every` (e.g. `6h`; default none): how often an unattended team wakes without a signal |
 | `escalation` | `park_after` (default `24h`): how long an escalation on an item waits before the item is parked |
 | `messaging` | `pairs_remove` (pairs taken out of the domain's rules) and `urgent_escalate_after` (default `2h`): an urgent message not acknowledged by then is escalated at the next `run start` |
-| `notify` | What reaches the operator and how (`on`, `slack`, `quiet_hours`; § Notifications), and extra `desk_only` gates |
+| `notify` | What reaches the operator and how (`about`, `slack`, `quiet_hours`; § Notifications), and extra `desk_only` gates |
 | `workflows` | Stricter-only workflow changes for this project |
 | `backup` | `recipients` (age or SSH public keys) and `dir` for `backup` |
 

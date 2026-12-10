@@ -20,6 +20,7 @@ commands that write nothing run without one.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -27,6 +28,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NoReturn
 
+from . import notify
 from .approvals import Approvals
 from .archive import Archiver, kept_dir
 from .autonomy import INHERIT, LEVELS, Autonomy, Level
@@ -43,6 +45,7 @@ from .index import Index, require_type
 from .insights import Insights
 from .items import Item, Items
 from .ledger import Ledger
+from .mcp_identity import end_session
 from .messages import KINDS as MSG_KINDS
 from .messages import PRIORITIES as MSG_PRIORITIES
 from .messages import STATES as MSG_STATES
@@ -70,6 +73,10 @@ NO_IDENTITY = frozenset(
         "gate list",
         "hook identity",
         "hook lane-guard",
+        "hook notify",
+        "hook session-end",
+        "notify test",
+        "notify send",
         "autonomy show",
         "run status",
         "run due",
@@ -262,6 +269,8 @@ class App:
             )
         ctx = Context(self, args, out, identity)
         handler(ctx)
+        if identity is not None:  # the command wrote: send what it raised, after its lock
+            _send_quietly(ctx)
         return ctx.code
 
     def main(self, argv: Sequence[str] | None = None) -> int:
@@ -604,6 +613,19 @@ def _core_commands(app: App) -> list[Command]:
         Command(
             "hook lane-guard", "PreToolUse: deny reads and writes behind a wall", _cmd_hook_lane
         ),
+        Command(
+            "hook notify",
+            "SessionStart / UserPromptSubmit: show what is waiting on the operator",
+            _cmd_hook_notify,
+        ),
+        Command("hook session-end", "SessionEnd: remove the session's signing key", _cmd_hook_end),
+        Command(
+            "notify send",
+            "send what Slack has not had yet (also runs after every writing command)",
+            _cmd_notify_send,
+            group_help="notifications to the operator",
+        ),
+        Command("notify test", "send a test message to Slack", _cmd_notify_test),
     ]
     return [replace(c, writes=c.name not in NO_IDENTITY) for c in commands]
 
@@ -1217,3 +1239,81 @@ def _cmd_hook_lane(ctx: Context) -> None:
     response = run_hook(ctx.domain, sys.stdin.read(), lane_guard_hook)
     if response:
         sys.stdout.write(response + "\n")
+
+
+def _hook_layout(ctx: Context, hook_input: Mapping[str, Any]) -> Layout | None:
+    """The project a hook runs in, or ``None`` outside one. Never raises."""
+    cwd = hook_input.get("cwd")
+    try:
+        return find_root(ctx.domain, start=Path(cwd) if isinstance(cwd, str) else None)
+    except ForgeError:
+        return None
+
+
+def _read_hook_input() -> dict[str, Any]:
+    try:
+        doc = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _cmd_hook_notify(ctx: Context) -> None:
+    # A notification hook must never get in the way of a session: on any
+    # failure it prints nothing and exits 0.
+    layout = _hook_layout(ctx, _read_hook_input())
+    if layout is None:
+        return
+    try:
+        config = load_config(layout, ctx.domain).data
+        text = notify.for_claude_ui(ctx.domain, layout, config)
+        notify.flush(ctx.domain, layout, config)
+    except ForgeError:
+        return
+    if text:
+        sys.stdout.write(json.dumps({"systemMessage": text}) + "\n")
+
+
+def _cmd_hook_end(ctx: Context) -> None:
+    hook_input = _read_hook_input()
+    session = hook_input.get("session_id")
+    layout = _hook_layout(ctx, hook_input)
+    if layout is None or not isinstance(session, str):
+        return
+    try:
+        end_session(layout, session)
+    except (ForgeError, OSError):
+        return
+
+
+def _send_quietly(ctx: Context) -> None:
+    """Send pending Slack notifications; a failure is one line on stderr, never an error."""
+    try:
+        layout, config = ctx.layout()
+        result = notify.flush(ctx.domain, layout, config)
+    except ForgeError:
+        return
+    if result["error"]:
+        sys.stderr.write(f"{ctx.app.prog}: Slack not reached ({result['error']}); will retry\n")
+
+
+def _cmd_notify_send(ctx: Context) -> None:
+    layout, config = ctx.layout()
+    result = notify.flush(ctx.domain, layout, config)
+    if not result["configured"]:
+        text = "Slack is not set up (notify.slack.webhook_env, and that variable set)."
+    elif result["error"]:
+        text = f"Slack not reached: {result['error']}. Nothing was marked sent."
+    else:
+        text = f"Sent {result['sent']}" + (
+            f"; {result['held']} held for quiet hours." if result["held"] else "."
+        )
+    ctx.out.result(result, text)
+    if result["error"]:
+        ctx.code = int(ExitCode.DATA)
+
+
+def _cmd_notify_test(ctx: Context) -> None:
+    _layout, config = ctx.layout()
+    notify.send_test(ctx.domain, config)
+    ctx.out.result({"sent": True}, "Slack answered: the test message was sent.")

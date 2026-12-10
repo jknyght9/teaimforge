@@ -24,6 +24,13 @@ more, and every setting does something. Run `migrate` once after upgrading.
 
 ### Added
 
+- Notifications (`notify.about`, default gates opened and escalations). Claude
+  shows them in the session through `hook notify` (SessionStart and
+  UserPromptSubmit); Slack gets them through an incoming webhook named by
+  `notify.slack.webhook_env`, after each writing command, with `notify.quiet_hours`
+  holding all but urgent ones. `notify send` and `notify test`; a `notified`
+  event records each delivery.
+- `hook session-end` removes the session's signing key.
 - `messaging.urgent_escalate_after` now works: an urgent message not
   acknowledged in time is escalated, once, at the next `run start`.
 

@@ -115,7 +115,7 @@ def test_defaults_are_filled(domain: Domain) -> None:
         "budget_mode": "warn",
     }
     assert data["messaging"]["urgent_escalate_after"] == "2h"
-    assert data["notify"]["on"] == ["gate_opened", "escalation"]
+    assert data["notify"]["about"] == ["gate_opened", "escalation"]
     assert data["notify"]["slack"] == {"webhook_env": None}
     assert "publish" not in data and "models" not in data
 
