@@ -30,7 +30,9 @@ classifiers = [
 dependencies = ["pyyaml>=6.0"]
 
 [project.optional-dependencies]
+mcp = ["mcp>=2.3,<3"]
 dev = [
+    "mcp>=2.3,<3",
     "pytest>=8",
     "pytest-cov>=5",
     "ruff>=0.6",

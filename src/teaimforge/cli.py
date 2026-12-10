@@ -254,6 +254,10 @@ class App:
     def run(self, args: argparse.Namespace, out: Output) -> int:
         """Dispatch a parsed command: pin identity first, so a refusal comes before anything."""
         identity = resolve(self.domain) if self.needs_identity(args) else None
+        return self.run_as(args, out, identity)
+
+    def run_as(self, args: argparse.Namespace, out: Output, identity: Identity | None) -> int:
+        """Dispatch a parsed command as ``identity``, already established by the caller."""
         if identity is not None and identity.role == INTAKE and args.command_name not in INTAKE_OK:
             raise ForgeError(
                 ExitCode.REFUSED,

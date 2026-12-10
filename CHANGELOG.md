@@ -31,6 +31,11 @@ more, and every setting does something. Run `migrate` once after upgrading.
   holding all but urgent ones. `notify send` and `notify test`; a `notified`
   event records each delivery.
 - `hook session-end` removes the session's signing key.
+- A team's MCP server, provided by the core (`teaimforge[mcp]`):
+  `teaimforge.mcp_server.serve(app)` offers each of the team's commands as a
+  typed tool, built from the command's arguments, run in-process under the
+  signed identity. `App.run_as` runs a parsed command as a given identity, and
+  `identify` accepts the names a tool may go by.
 - `messaging.urgent_escalate_after` now works: an urgent message not
   acknowledged in time is escalated, once, at the next `run start`.
 

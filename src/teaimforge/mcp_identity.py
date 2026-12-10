@@ -30,7 +30,7 @@ import hmac
 import json
 import os
 import secrets
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -176,21 +176,25 @@ def _refuse(reason: str, detail: str) -> ForgeError:
 def verify_call(
     domain: Domain,
     layout: Layout,
-    tool: str,
+    tool: str | Sequence[str],
     args: Mapping[str, Any],
     now: datetime | None = None,
 ) -> Identity:
     """The caller's identity, if the hook signed this exact call; else refuse.
 
+    ``tool`` is the tool's full name as Claude calls it, or the names it may go by
+    (a server cannot tell whether it was installed by a plugin or a project).
+
     Checks, in order: the field is there and well formed; the session has a key;
     the signature matches this tool and these arguments; it is fresh; the call
     has not been seen before; the role is one of the team's.
     """
+    names = (tool,) if isinstance(tool, str) else tuple(tool)
     field = args.get(FIELD)
     if not isinstance(field, Mapping):
         raise _refuse(
             "identity_missing",
-            f"{tool} needs an identity from the identity hook; is the {domain.title} plugin's "
+            f"{names[0]} needs an identity from the identity hook; is the {domain.title} plugin's "
             "hook installed?",
         )
     values = [field.get(k) for k in ("role", "session", "ts", "call", "sig")]
@@ -202,8 +206,11 @@ def verify_call(
     key = session_key(layout, session)
     if key is None:
         raise _refuse("identity_invalid", f"no key for session {session}")
-    expected = hmac.new(key, _payload(field, tool, args), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(sig, f"{SCHEME}:{expected}"):
+    expected = [
+        f"{SCHEME}:" + hmac.new(key, _payload(field, name, args), hashlib.sha256).hexdigest()
+        for name in names
+    ]
+    if not any(hmac.compare_digest(sig, e) for e in expected):
         raise _refuse("identity_invalid", "the identity's signature does not match this call")
     try:
         signed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
@@ -232,7 +239,7 @@ def _first_use(layout: Layout, session: str, call: str) -> None:
 def identify(  # noqa: PLR0913 - one call's context
     domain: Domain,
     layout: Layout,
-    tool: str,
+    tool: str | Sequence[str],
     args: Mapping[str, Any],
     *,
     writes: bool,
@@ -256,7 +263,7 @@ def identify(  # noqa: PLR0913 - one call's context
             actor=ORCHESTRATOR,
             session="mcp",
             data={
-                "tool": tool[:200],
+                "tool": (tool if isinstance(tool, str) else tool[0])[:200],
                 "reason": err.reason,
                 "claimed_role": role if isinstance(role, str) else None,
             },

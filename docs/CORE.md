@@ -156,8 +156,19 @@ signed. The field has no leading underscore because MCP SDKs refuse
 parameter names that start with one; it appears in each tool's schema, and
 whatever a caller puts there is overwritten.
 
+The core provides the server. With the `mcp` extra
+(`pip install 'teaimforge[mcp]'`), `teaimforge.mcp_server.serve(app)` offers
+every command of the team's command line as a tool with a typed schema built
+from the command's own arguments (`gate rule` is `gate_rule`); a command the
+team adds or replaces is a tool too. A call runs that very command, in the same
+process, and returns its JSON document; a refusal is an error result carrying
+the `--json` envelope. The operator's console commands are not offered (`init`,
+`migrate`, `backup`, `restore`, the hooks, `notify send`, `notify test`), and a
+team can leave out more with `exclude=`. A team that writes its own tools uses
+the same check.
+
 The server calls `identify(domain, layout, tool, args, writes=...)` first in
-every tool. A write needs a valid signature for exactly this call: the same
+every tool (`tool` may be the names the tool goes by, plugin and project). A write needs a valid signature for exactly this call: the same
 tool and arguments, at most 60 seconds old, and a `tool_use_id` not seen
 before in the session. Anything else is refused (`identity_missing`,
 `identity_invalid`, `identity_expired`, `identity_replayed`) and recorded as an
