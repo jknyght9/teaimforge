@@ -40,7 +40,7 @@ def refused(call: Any) -> ForgeError:
 
 
 def signed(layout: Layout, role: str = "developer", **over: Any) -> dict[str, Any]:
-    parts = {"session": "s1", "tool": TOOL, "args": ARGS, "call": "toolu_1"} | over
+    parts: dict[str, Any] = {"session": "s1", "tool": TOOL, "args": ARGS, "call": "toolu_1"} | over
     return sign_call(layout, role, parts["session"], parts["tool"], parts["args"], parts["call"])
 
 
