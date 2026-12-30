@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How teaimforge works</title>
+<meta name="claude:search" content="A plain-language explainer of teaimforge, a core for building teams of AI agents in Claude Code where each role has one job, works behind walls, and stops at gates for the operator's decision. A step-through simulation shows a task moving through a team and being written to a permanent log, followed by a getting-started guide with copyable commands. Like a product overview and quick-start page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#22272b);--ink:light-dark(#0b0c0d,#eef1f3);
+--soft:light-dark(#4a5258,#a9b2b9);--line:light-dark(#b9c2c9,#3a4147);--red:light-dark(#d81e12,#ff5a4c);
+--dim:light-dark(#eef1f3,#1b1f22);--ok:light-dark(#0b0c0d,#eef1f3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(26px,3.4vw,36px);margin-bottom:12px}
+h3{font-size:19px;line-height:1.2}
+p{margin:0 0 12px;max-width:68ch}
+a{color:inherit;text-underline-offset:3px}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
+code{overflow-wrap:anywhere}
+pre,.scroll{overflow-x:auto}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:clamp(17px,1.6vw,20px);color:var(--ink);max-width:60ch;margin-top:14px}
+.muted{color:var(--soft)}
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+.facts{margin-top:22px;display:grid;gap:10px}
+.fact{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;padding-top:10px;border-top:1px solid var(--line)}
+.fact b{font-family:"Inter Tight",Inter,sans-serif;font-size:17px}
+/* simulator */
+.sim{background:var(--panel);border-radius:14px;padding:clamp(14px,2vw,22px);box-shadow:0 1px 0 var(--line)}
+.simhead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.simhead h3{font-size:17px}
+.count{color:var(--soft);font-size:14px}
+.actors{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:16px}
+.actor{border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;transition:border-color .2s,background .2s}
+.actor b{display:block;font-family:"Inter Tight",Inter,sans-serif;font-size:15px}
+.actor span{font-size:13px;color:var(--soft)}
+.actor.on{border-color:var(--ink);background:var(--dim)}
+.actor.no{border-color:var(--red)}
+.track{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.st{padding:8px 12px;border-radius:999px;border:1.5px solid var(--line);font-weight:600;font-size:14px;letter-spacing:.01em}
+.st.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.st.done{border-color:var(--ink)}
+.arrow{color:var(--soft);font-size:14px}
+.gate{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;border:1.5px dashed var(--red);color:var(--red);font-size:13px;font-weight:600}
+.gate.open{background:var(--red);color:#fff;border-style:solid}
+.gate.passed{border-color:var(--line);color:var(--soft)}
+.say{min-height:7.6em;font-size:16px;padding:12px 14px;border-left:3px solid var(--ink);background:var(--dim);border-radius:0 8px 8px 0;margin-bottom:14px}
+.say.no{border-left-color:var(--red)}
+.tag{display:inline-block;background:var(--red);color:#fff;font:600 12.5px Inter,system-ui,sans-serif;padding:2px 8px;border-radius:6px;margin-right:8px;vertical-align:2px}
+.say strong{font-family:"Inter Tight",Inter,sans-serif}
+.log{background:light-dark(#0f1214,#0b0d0f);color:#dfe5ea;border-radius:10px;padding:12px 14px;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px;line-height:1.6;min-height:11.5em}
+.log .t{color:#8b969f}
+.log .no{color:#ff6b5e}
+.log .new{animation:in .35s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.loghead{display:flex;justify-content:space-between;color:#8b969f;margin-bottom:6px;font-size:12.5px}
+.ctrl{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+button{font:600 15px Inter,system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1.5px solid var(--ink);background:var(--panel);color:var(--ink);cursor:pointer}
+button.primary{background:var(--ink);color:var(--panel)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media(max-width:560px){.actors{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* ideas */
+.white{background:var(--panel)}
+.ideas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(16px,2.4vw,32px);margin-top:20px}
+@media(max-width:900px){.ideas{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.ideas{grid-template-columns:minmax(0,1fr)}}
+.idea{border-top:3px solid var(--ink);padding-top:12px}
+.idea.red{border-top-color:var(--red)}
+.idea p{font-size:15.5px}
+/* split */
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);margin-top:18px}
+@media(max-width:760px){.split{grid-template-columns:minmax(0,1fr)}}
+.col{background:var(--panel);border-radius:14px;padding:clamp(16px,2vw,24px)}
+.col h3{margin-bottom:10px}
+.col ul{margin:0;padding-left:1.1em}
+.col li{margin-bottom:6px}
+/* steps */
+.steps{display:grid;gap:14px;margin-top:20px;counter-reset:s}
+.step{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:16px;background:var(--panel);border-radius:14px;padding:clamp(14px,2vw,22px)}
+.step::before{counter-increment:s;content:counter(s);font:700 26px/1 "Inter Tight",Inter,sans-serif;width:2.6rem;height:2.6rem;border-radius:50%;background:var(--ink);color:var(--panel);display:grid;place-items:center}
+.step h3{margin-bottom:6px}
+.step p{font-size:15.5px}
+.code{position:relative;margin-top:10px}
+.code pre{margin:0;background:light-dark(#0f1214,#0b0d0f);color:#e6ebef;border-radius:10px;padding:14px 16px;padding-right:84px;line-height:1.55}
+.code button{position:absolute;top:8px;right:8px;min-height:36px;padding:0 12px;font-size:13px;background:#2b3237;color:#fff;border-color:#4a535a}
+.files{display:grid;grid-template-columns:minmax(10em,auto) minmax(0,1fr);gap:4px 16px;margin-top:10px;font-size:15px}
+.files code{font-size:13.5px}
+.note{font-size:14px;color:var(--soft)}
+footer{font-size:14px;color:var(--soft)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<section class="band">
+ <div class="wrap hero">
+  <div>
+   <h1>How teaimforge works</h1>
+   <p class="lede">teaimforge turns Claude Code into a team. Each agent has one job, can touch only what that job needs, and every step goes into the <strong>event log</strong>: the team's permanent, tamper-evident record. The team works on its own, and stops wherever you have said a person must decide.</p>
+   <div class="facts">
+    <div class="fact"><b>You build</b><span>a team plugin: its roles, the work they do, the order it moves in, and where you want to decide.</span></div>
+    <div class="fact"><b>The core gives</b><span>the event log, identity, walls, gates, autonomy, notifications, a command line and MCP tools, so every team gets them the same way.</span></div>
+    <div class="fact"><b>You keep</b><span>the decisions. Nothing passes a gate because nobody answered.</span></div>
+   </div>
+  </div>
+
+  <div class="sim" id="sim" aria-label="Step-through of a task moving through a team">
+   <div class="simhead"><h3>Watch one task move through a team</h3><span class="count" id="count"></span></div>
+   <div class="actors" id="actors"></div>
+   <div class="track" id="track"></div>
+   <div class="say" id="say" aria-live="polite"></div>
+   <div class="log" id="log"><div class="loghead"><span>Event log</span><span>.acme/events.jsonl · only added to, never edited</span></div><div id="lines"></div></div>
+   <div class="ctrl">
+    <button id="back" type="button">Back</button>
+    <button id="next" type="button" class="primary">Next step</button>
+    <button id="reset" type="button">Start over</button>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band white">
+ <div class="wrap">
+  <h2>Four ideas hold it together</h2>
+  <p class="muted">Instructions to an agent can be ignored. These can't, because code enforces them.</p>
+  <div class="ideas">
+   <div class="idea"><h3>Roles stay in their lanes</h3><p>A role's identity comes from Claude Code itself, never from what the agent claims. Walls decide which files each role may read or write, and hooks refuse anything else.</p></div>
+   <div class="idea red"><h3>Gates are your decisions</h3><p>Work stops at a gate until someone rules on it: accept, revise or reject. Some gates are desk-only and always wait for you, whatever else you have delegated.</p></div>
+   <div class="idea"><h3>Everything goes into the event log</h3><p>Every change, ruling and message is one entry in the event log, which is only added to, never edited. Each entry carries the hash of the one before it, so tampering shows. Secrets are refused at the door.</p></div>
+   <div class="idea"><h3>You set how independent it is</h3><p>Four levels: supervised, gated, delegated, unattended. You raise the level only at your desk. Either side can lower it at any time, and every run has a budget.</p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>What the core does, and what your team adds</h2>
+  <div class="split">
+   <div class="col">
+    <h3>teaimforge (the same for every team)</h3>
+    <ul>
+     <li>The event log: append-only, hash-chained, locked, verified, migrated</li>
+     <li>Items, workflows, gates, findings, insights, messages between roles</li>
+     <li>Pinned and signed identity, walls, the lane guard</li>
+     <li>The charter: rules every agent is given at the start</li>
+     <li>Autonomy levels, runs, budgets, escalations, standing approvals, signals</li>
+     <li>Notifications in Claude and Slack; the ledger, a readable summary generated from the event log; archives and encrypted backups</li>
+     <li>A command line and an MCP server that offer the same commands</li>
+    </ul>
+   </div>
+   <div class="col">
+    <h3>Your team plugin (what makes it yours)</h3>
+    <ul>
+     <li>The roles, with one Claude Code agent for each</li>
+     <li>Item types and their fields (a task, a feature, a lesson, an incident)</li>
+     <li>Workflows: the states an item moves through, and what each move needs</li>
+     <li>Gates and their rulings; which ones are desk-only</li>
+     <li>Walls: who may touch which files</li>
+     <li>Its own rules, limits, checks and settings</li>
+    </ul>
+    <p class="note" style="margin-top:12px">A team can add rules but can't loosen the core's.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band white" id="start">
+ <div class="wrap">
+  <h2>Start a new team</h2>
+  <p class="muted">These steps take you from nothing to a working team in Claude Code. They assume Python 3.11 or newer and Claude Code installed. The example team is called <code>acme</code>.</p>
+  <div class="steps">
+
+   <div class="step"><div>
+    <h3>Install the core</h3>
+    <p>It's on PyPI. The <code>mcp</code> extra adds the MCP server that your team's tools run on.</p>
+    <div class="code"><pre>pip install 'teaimforge[mcp]'</pre><button type="button" class="copy">Copy</button></div>
+   </div></div>
+
+   <div class="step"><div>
+    <h3>Generate a team</h3>
+    <p>This writes a complete plugin to start from: two roles (worker and reviewer), one item type, a workflow with a gate, a wall, a limit, its command line and MCP server, agents, hooks and CI. Its tests pass as soon as it's generated.</p>
+    <div class="code"><pre>teaimforge new-team acme --title "Acme Works"
+cd acme
+pip install -e '.[dev]'
+pytest</pre><button type="button" class="copy">Copy</button></div>
+   </div></div>
+
+   <div class="step"><div>
+    <h3>Make it your team</h3>
+    <p>Rename the roles, item types and gates to your own, and add your rules. These are the files you'll change:</p>
+    <div class="files">
+     <code>src/acme/domain.py</code><span>Roles, item types, gates, walls, limits and the team's rules</span>
+     <code>src/acme/workflows.yaml</code><span>The states items move through, and what each move requires</span>
+     <code>agents/</code><span>One instruction file per role</span>
+     <code>hooks/hooks.json</code><span>Identity, walls, the charter, notifications (generated; keep it)</span>
+    </div>
+    <p style="margin-top:10px">Run <code>pytest</code> after each change. A definition that breaks a core rule fails the tests, not your session.</p>
+   </div></div>
+
+   <div class="step"><div>
+    <h3>Load it into Claude Code</h3>
+    <p>The plugin's hooks and tools call the team's command, so put the command on your PATH first, then start Claude Code with the plugin folder loaded.</p>
+    <div class="code"><pre>pipx install .                     # the acme command, for every project
+claude --plugin-dir ~/code/acme    # load the plugin (from the project you work in)</pre><button type="button" class="copy">Copy</button></div>
+   </div></div>
+
+   <div class="step"><div>
+    <h3>Use it in a project</h3>
+    <p>In the repository you want the team to work on, create its state folder, then give the work to Claude. The state folder is a git repository of its own and is never committed to your project.</p>
+    <div class="code"><pre>cd ~/work/my-project
+acme init
+acme inbox                   # what is waiting on you
+acme --help                  # every command; the same ones are MCP tools</pre><button type="button" class="copy">Copy</button></div>
+   </div></div>
+
+   <div class="step"><div>
+    <h3>Decide how much to delegate</h3>
+    <p>New projects start at <code>gated</code>: the team works freely between gates and you rule every gate. You can send gates and escalations to Slack, and raise or lower autonomy as you come to trust the team. Commands that add to the event log need to know who you are: in your own terminal, that is the operator.</p>
+    <div class="code"><pre>acme autonomy show
+env ACME_ROLE=operator acme autonomy set delegated   # or supervised, gated, unattended
+acme notify test     # after naming a webhook in notify.slack in .acme/config.yaml</pre><button type="button" class="copy">Copy</button></div>
+   </div></div>
+
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <footer>
+   <p>teaimforge is pre-alpha: its API can change between minor versions until 1.0, so a team pins one minor version (<code>teaimforge&gt;=0.23,&lt;0.24</code>). The full design is in <code>docs/CORE.md</code>, and the source is at <a href="https://github.com/jknyght9/teaimforge">github.com/jknyght9/teaimforge</a> (Apache-2.0).</p>
+  </footer>
+ </div>
+</section>
+
+<script>
+{
+const ACT=[["operator","Operator","you, at the desk"],["orchestrator","Orchestrator","the main session"],["worker","Worker","does the task"],["reviewer","Reviewer","checks the work"]];
+const ST=["INTAKE","WORK","REVIEW","DONE"];
+const S=[
+ {a:"operator",st:0,g:"",say:"<strong>You ask for something.</strong> The orchestrator turns your request into an item, TASK-0001, which starts in INTAKE. Its first entry goes into the event log, below.",log:[["created","operator","TASK-0001 — Add the export button"]]},
+ {a:"orchestrator",st:1,g:"",say:"<strong>The orchestrator hands it on.</strong> Only the orchestrator talks to the roles. It moves the task into WORK for the worker, and the event log records the move.",log:[["state","orchestrator","TASK-0001 INTAKE → WORK"]]},
+ {a:"worker",st:1,g:"",no:1,tag:"Guard: walls",say:"<strong>The worker tries to rewrite history.</strong> Its last report named the wrong file, so it opens the event log to fix that entry. The event log is never edited; a correction is a new entry. A wall keeps every role out of the file, the lane-guard hook refuses the edit, and the attempt is itself recorded.",log:[["wall_violation","worker","edit of the event log, refused",1]]},
+ {a:"worker",st:1,g:"",no:1,tag:"Guard: secret check",say:"<strong>The worker leaks a key by accident.</strong> To ask for help, it pastes an error message to the reviewer, and the message includes the project's API key from a config file. Anything in the event log stays forever, so the secret check refuses the message. The entry names only the kind of key, never the key itself.",log:[["secret_rejected","worker","message held an API key, refused (value not kept)",1]]},
+ {a:"worker",st:2,g:"open",say:"<strong>The work reaches a gate.</strong> The worker finishes and moves the task to REVIEW. That opens the REVIEW gate, and you are notified.",log:[["state","worker","TASK-0001 WORK → REVIEW"],["gate_opened","worker","REVIEW on TASK-0001"]]},
+ {a:"reviewer",st:2,g:"open",say:"<strong>Nothing grades its own work.</strong> The reviewer, not the worker, checks the task and reports a finding.",log:[["finding","reviewer","TASK-0001: export ignores filters (medium)"]]},
+ {a:"operator",st:1,g:"",say:"<strong>You rule: revise.</strong> The gate sends the task back to WORK. Until you answered, nothing moved past it.",log:[["gate_ruled","operator","REVIEW = revise"],["state","orchestrator","TASK-0001 REVIEW → WORK"]]},
+ {a:"operator",st:3,g:"passed",say:"<strong>Fixed, reviewed, accepted.</strong> On the second pass you rule accept and the task is DONE. Every step, the two refusals included, is in the event log, each entry chained to the one before it.",log:[["state","worker","TASK-0001 WORK → REVIEW"],["gate_ruled","operator","REVIEW = accept"],["state","orchestrator","TASK-0001 REVIEW → DONE"]]}
+];
+const $=id=>document.getElementById(id);
+let i=0;
+const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+const time=n=>"10:"+String(2+n*3).padStart(2,"0");
+function draw(prev){
+ const s=S[i];
+ $("count").textContent=`Step ${i+1} of ${S.length}`;
+ $("actors").innerHTML=ACT.map(([k,n,d])=>`<div class="actor${k===s.a?(s.no?" on no":" on"):""}"><b>${n}</b><span>${d}</span></div>`).join("");
+ const pills=ST.map((n,j)=>`<span class="st${j===s.st?" on":j<s.st?" done":""}">${n}</span>`);
+ const gate=`<span class="gate ${s.g}">Gate · REVIEW${s.g==="open"?" · waiting on you":s.g==="passed"?" · accepted":""}</span>`;
+ $("track").innerHTML=pills[0]+'<span class="arrow">→</span>'+pills[1]+'<span class="arrow">→</span>'+pills[2]+'<span class="arrow">→</span>'+gate+'<span class="arrow">→</span>'+pills[3];
+ const say=$("say");say.innerHTML=(s.tag?`<span class="tag">${s.tag}</span>`:"")+s.say;say.className="say"+(s.no?" no":"");
+ let rows=[],n=0;
+ S.slice(0,i+1).forEach((x,k)=>x.log.forEach(([t,a,m,no])=>rows.push(`<div class="${k===i&&prev<i?"new ":""}${no?"no":""}"><span class="t">${time(n++)}</span> ${esc(t)} <span class="t">${esc(a)}</span> ${esc(m)}</div>`)));
+ $("lines").innerHTML=rows.slice(-7).join("");
+ $("back").disabled=i===0;$("next").disabled=i===S.length-1;
+}
+$("next").addEventListener("click",()=>{if(i<S.length-1){i++;draw(i-1)}});
+$("back").addEventListener("click",()=>{if(i>0){i--;draw(i+1)}});
+$("reset").addEventListener("click",()=>{i=0;draw(0)});
+$("sim").addEventListener("keydown",e=>{if(e.key==="ArrowRight")$("next").click();if(e.key==="ArrowLeft")$("back").click()});
+document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{
+ const t=b.previousElementSibling.textContent;
+ try{await navigator.clipboard.writeText(t);b.textContent="Copied"}catch(e){b.textContent="Select and copy"}
+ setTimeout(()=>b.textContent="Copy",1600)
+}));
+draw(0);
+}
+</script>
+</body>
+</html>
