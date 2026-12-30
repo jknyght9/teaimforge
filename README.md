@@ -28,7 +28,9 @@ pip install 'teaimforge[mcp]'
 teaimforge new-team acme --title "Acme Works"   # a working team plugin to start from
 ```
 
-The design is in [docs/CORE.md](docs/CORE.md).
+The design is in [docs/CORE.md](docs/CORE.md); a plain-language overview is in
+[docs/how-it-works.html](docs/how-it-works.html). [examples/pressroom](examples/pressroom)
+is a complete three-role team (researcher, writer, editor) to read or copy.
 
 ## Development
 

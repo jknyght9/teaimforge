@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "pressroom": { "command": "pressroom-mcp" }
+  }
+}

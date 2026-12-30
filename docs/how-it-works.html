@@ -309,7 +309,7 @@ workflows:
       - {from: EDIT, to: DRAFT, requires: ["gate_revise:PUBLISH"]}
       - {from: PUBLISHED, to: ARCHIVED, via: archive}
       - {from: ABANDONED, to: ARCHIVED, via: archive}</pre><button type="button" class="copy">Copy</button></div>
-  <p class="note" style="margin-top:10px">To try it, generate a team with <code>teaimforge new-team pressroom --title "Press Room"</code> and replace the generated definition and workflow with these. Then add one agent file per role in <code>agents/</code>, and the state-folder wall the template already has.</p>
+  <p class="note" style="margin-top:10px">The complete team, with its agents, hooks and tests, is in the repository at <code>examples/pressroom</code>. To try it: <code>cd examples/pressroom &amp;&amp; pip install -e '.[dev]' &amp;&amp; pytest</code>. The domain shown here leaves out the item fields, the limit and the state-folder wall that the full file has.</p>
  </div>
 </section>
 

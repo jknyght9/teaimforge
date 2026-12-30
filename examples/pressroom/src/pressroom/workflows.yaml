@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# Press Room workflows: the states a post moves through, and what each move needs.
+#
+# Two transitions with the same from and to are alternatives. Every workflow
+# also has PARKED and ABANDONED unless it says `park: false` / `abandon: false`.
+schema: 1
+workflows:
+  post:
+    initial: RESEARCH
+    terminal: [PUBLISHED, ARCHIVED]
+    transitions:
+      - {from: RESEARCH, to: DRAFT}
+      - {from: DRAFT, to: EDIT}
+      - {from: EDIT, to: PUBLISHED, requires: ["gate:PUBLISH"]}
+      - {from: EDIT, to: DRAFT, requires: ["gate_revise:PUBLISH"]}
+      - {from: PUBLISHED, to: ARCHIVED, via: archive}
+      - {from: ABANDONED, to: ARCHIVED, via: archive}

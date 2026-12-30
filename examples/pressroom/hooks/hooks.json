@@ -1,0 +1,31 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|mcp__plugin_pressroom_.*|mcp__pressroom__.*",
+        "hooks": [{ "type": "command", "command": "pressroom hook identity" }]
+      },
+      {
+        "matcher": ".*",
+        "hooks": [{ "type": "command", "command": "pressroom hook lane-guard" }]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "pressroom hook charter" },
+          { "type": "command", "command": "pressroom hook notify" }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "pressroom hook charter" }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "pressroom hook notify" }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "pressroom hook session-end" }] }
+    ]
+  }
+}
