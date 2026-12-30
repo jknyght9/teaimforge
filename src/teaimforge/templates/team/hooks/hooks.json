@@ -11,7 +11,15 @@
       }
     ],
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "__TEAM__ hook notify" }] }
+      {
+        "hooks": [
+          { "type": "command", "command": "__TEAM__ hook charter" },
+          { "type": "command", "command": "__TEAM__ hook notify" }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "__TEAM__ hook charter" }] }
     ],
     "UserPromptSubmit": [
       { "hooks": [{ "type": "command", "command": "__TEAM__ hook notify" }] }

@@ -124,6 +124,7 @@ def test_every_core_command_is_registered(app: App) -> None:
         "budget report",
         "hook identity",
         "hook lane-guard",
+        "hook charter",
         "hook notify",
         "hook session-end",
         "notify send",

@@ -3,9 +3,31 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may
-change the API; team plugins should pin one (`teaimforge>=0.19,<0.20`).
+change the API; team plugins should pin one (`teaimforge>=0.23,<0.24`).
 
 ## [Unreleased]
+
+## [0.23.0] - 2026-12-30
+
+Every agent on every team now starts with the same rules, and the record
+refuses secrets. No migration is needed; a team adds `hook charter` to its
+plugin's hooks to give its agents the charter.
+
+### Added
+
+- The charter: `hook charter`, run on SessionStart and SubagentStart, gives
+  the agent the core's rules (the record and its one door, lanes, where
+  instructions come from, no secrets, no personal data, honest reports, the
+  operator's desk), then the team's own (`Domain.rules`). A team adds rules;
+  it cannot remove the core's. Outside the team's project it prints nothing.
+- No secrets in the record: an event that holds something shaped like a
+  credential (private keys; age, AWS, GitHub, Anthropic, OpenAI, Slack,
+  Google, Stripe, PyPI and npm keys and tokens; Slack webhook URLs; JWTs) is
+  refused (`secret_in_record`, exit 2) and recorded as `secret_rejected`, with
+  the kind of secret and the event type but never the value.
+- `notify.about` accepts `secret_rejected` (urgent).
+- `teaimforge new-team` wires `hook charter` into the generated plugin and
+  gives the generated domain an example rule.
 
 ## [0.22.0] - 2026-12-10
 

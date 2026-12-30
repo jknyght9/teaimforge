@@ -14,7 +14,7 @@ from __TEAM__.cli import APP, main
 from __TEAM__.domain import DOMAIN
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOKS = ("identity", "lane-guard", "notify", "session-end")
+HOOKS = ("identity", "lane-guard", "charter", "notify", "session-end")
 
 
 def run(capsys: pytest.CaptureFixture[str], *argv: str) -> Any:

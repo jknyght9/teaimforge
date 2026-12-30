@@ -2,7 +2,7 @@
 """Notifications: telling the operator what is waiting on them.
 
 What is sent is chosen by ``notify.about`` (default: gates opened and escalations;
-also ``budget_stopped``, ``identity_rejected`` and ``run_ended``). Each
+also ``budget_stopped``, ``identity_rejected``, ``secret_rejected`` and ``run_ended``). Each
 notification names the item, says what is needed and how to act; it never
 carries more of the record than that.
 
@@ -94,6 +94,14 @@ def _note(domain: Domain, event: Mapping[str, Any]) -> Note | None:
             f"A call to {data.get('tool')} was refused ({data.get('reason')}), claiming "
             f"{data.get('claimed_role') or 'no role'}. Something may be misconfigured or "
             "misbehaving.",
+            urgent=True,
+        )
+    if kind == "secret_rejected":
+        return Note(
+            event["id"],
+            "secret_rejected",
+            f"{event.get('actor')} tried to put a secret ({data.get('kind')}) in a "
+            f"{data.get('event_type')} on {on}; it was refused. If it was real, rotate it.",
             urgent=True,
         )
     if kind == "run" and data.get("action") == "end":

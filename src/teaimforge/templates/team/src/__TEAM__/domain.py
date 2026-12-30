@@ -68,6 +68,10 @@ WALLS = (
     ),
 )
 
+#: The team's rules for its agents, given after the core's charter at the start of
+#: every session and subagent. Say what the record expects, as plain statements.
+RULES = ("A task is moved to REVIEW only when its work is finished and checked.",)
+
 #: The team's own limits; they join the ``limits`` section of config.yaml.
 LIMITS = MappingProxyType({"work_passes": Field("int", default=3, minimum=1)})
 
@@ -91,6 +95,7 @@ DOMAIN = Domain(
     finding_sources=("reviewer",),
     message_rules=MESSAGE_RULES,
     walls=WALLS,
+    rules=RULES,
     limits=LIMITS,
     # Each move into WORK is one pass; past limits.work_passes it is refused and
     # escalated to the operator.

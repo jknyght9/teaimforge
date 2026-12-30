@@ -25,7 +25,14 @@ AUTONOMY = ("supervised", "gated", "delegated", "unattended")
 BUDGET_MODES = ("warn", "enforce")
 SIGNAL_OUTCOMES = ("item", "escalate", "wake")
 #: What can be sent to the operator, and what is by default.
-NOTIFY_ABOUT = ("gate_opened", "escalation", "budget_stopped", "identity_rejected", "run_ended")
+NOTIFY_ABOUT = (
+    "gate_opened",
+    "escalation",
+    "budget_stopped",
+    "identity_rejected",
+    "secret_rejected",
+    "run_ended",
+)
 NOTIFY_DEFAULT = ("gate_opened", "escalation")
 
 CORE_SCHEMA: Mapping[str, Field] = {

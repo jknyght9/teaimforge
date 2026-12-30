@@ -21,7 +21,7 @@ workflows, gates, checks and walls. [Codersforge](https://github.com/jknyght9/co
 a software product team, is the first.
 
 Status: pre-alpha. The API changes between minor versions until 1.0, so a team
-should pin a minor version (`teaimforge>=0.22,<0.23`).
+should pin a minor version (`teaimforge>=0.23,<0.24`).
 
 ```bash
 pip install 'teaimforge[mcp]'

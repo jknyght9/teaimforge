@@ -29,6 +29,7 @@ from typing import Any
 from .domain import Domain
 from .errors import ExitCode, ForgeError
 from .paths import Layout
+from .secrets_check import find_secret
 from .ulid import is_ulid, new_ulid
 from .upgrade import upgrade
 from .versions import EVENT_SCHEMA_VERSION
@@ -66,6 +67,7 @@ CORE_EVENT_TYPES: tuple[str, ...] = (
     "signal",
     "identity_rejected",
     "notified",
+    "secret_rejected",
 )
 
 GENESIS_PREV = "sha256:" + hashlib.sha256(b"").hexdigest()
@@ -227,6 +229,9 @@ class EventStore:
         except ValueError as exc:
             raise ForgeError(ExitCode.DATA, "event_invalid", str(exc)) from exc
         line = serialize(event)
+        kind = find_secret(line.decode("utf-8"))
+        if kind is not None:
+            self._reject_secret(event, kind)
         if len(line) > MAX_LINE_BYTES:
             raise ForgeError(
                 ExitCode.USAGE,
@@ -236,6 +241,28 @@ class EventStore:
             )
         self._write(line)
         return event
+
+    def _reject_secret(self, event: Mapping[str, Any], kind: str) -> None:
+        """Record that a write held a secret (its kind, never its value), then refuse it."""
+        # The caller holds the lock. The rejection carries only fixed strings and the
+        # item's title when that is clean, so it cannot itself be refused.
+        title = event.get("title")
+        clean = isinstance(title, str) and find_secret(title) is None
+        self._append_locked(
+            "secret_rejected",
+            actor=event["actor"],
+            session=event["session"],
+            data={"kind": kind, "event_type": event["type"]},
+            item=event.get("item") if clean else None,
+            title=title if clean else None,
+        )
+        raise ForgeError(
+            ExitCode.REFUSED,
+            "secret_in_record",
+            f"this {event['type']} would put a secret ({kind}) in the record, which keeps it "
+            "forever; nothing was written. Refer to where the secret is kept (the name of "
+            "an environment variable, a vault path), never its value.",
+        )
 
     def _write(self, line: bytes) -> None:
         fd = os.open(self.layout.events, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)

@@ -309,6 +309,8 @@ class Domain:
     #: Actions the team must not take without a standing approval (``action:NAME``),
     #: e.g. ``restart-vm``. The core cannot take them; it records the check and the use.
     actions: tuple[str, ...] = ()
+    #: The team's rules for its agents, given after the core's charter (``hook charter``).
+    rules: tuple[str, ...] = ()
     config_schema: Mapping[str, Field] = field(default_factory=lambda: MappingProxyType({}))
     default_config: str = ""
 
@@ -367,6 +369,9 @@ class Domain:
         for action in self.actions:
             if not _ROLE.match(action):
                 raise ValueError(f"action names are lowercase words joined by hyphens: {action!r}")
+        for rule in self.rules:
+            if not isinstance(rule, str) or not rule.strip():
+                raise ValueError(f"rules are non-empty sentences: {rule!r}")
 
     def _check_entry_limits(self) -> None:
         clash = sorted(set(self.limits) & set(CORE_LIMITS))

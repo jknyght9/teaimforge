@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NoReturn
 
-from . import notify
+from . import charter, notify
 from .approvals import Approvals
 from .archive import Archiver, kept_dir
 from .autonomy import INHERIT, LEVELS, Autonomy, Level
@@ -73,6 +73,7 @@ NO_IDENTITY = frozenset(
         "gate list",
         "hook identity",
         "hook lane-guard",
+        "hook charter",
         "hook notify",
         "hook session-end",
         "notify test",
@@ -616,6 +617,11 @@ def _core_commands(app: App) -> list[Command]:
         ),
         Command(
             "hook lane-guard", "PreToolUse: deny reads and writes behind a wall", _cmd_hook_lane
+        ),
+        Command(
+            "hook charter",
+            "SessionStart / SubagentStart: give the agent the core's and the team's rules",
+            _cmd_hook_charter,
         ),
         Command(
             "hook notify",
@@ -1260,6 +1266,19 @@ def _read_hook_input() -> dict[str, Any]:
     except ValueError:
         return {}
     return doc if isinstance(doc, dict) else {}
+
+
+def _cmd_hook_charter(ctx: Context) -> None:
+    # Only inside the team's project, so a plugin enabled everywhere stays quiet elsewhere.
+    hook_input = _read_hook_input()
+    if _hook_layout(ctx, hook_input) is None:
+        return
+    event = hook_input.get("hook_event_name")
+    out = {
+        "hookEventName": event if event in ("SessionStart", "SubagentStart") else "SessionStart",
+        "additionalContext": charter.text(ctx.domain),
+    }
+    sys.stdout.write(json.dumps({"hookSpecificOutput": out}) + "\n")
 
 
 def _cmd_hook_notify(ctx: Context) -> None:
