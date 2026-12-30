@@ -83,6 +83,7 @@ button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);margin-top:18px}
 @media(max-width:760px){.split{grid-template-columns:minmax(0,1fr)}}
 .col{background:var(--panel);border-radius:14px;padding:clamp(16px,2vw,24px)}
+.step p,.col p,.idea p,.role p,.why span,.say{max-width:none}
 .col h3{margin-bottom:10px}
 .col ul{margin:0;padding-left:1.1em}
 .col li{margin-bottom:6px}
@@ -329,7 +330,7 @@ const S=[
  {a:"operator",st:0,g:"",say:"<strong>You ask for something.</strong> The orchestrator turns your request into an item, TASK-0001, which starts in INTAKE. Its first entry goes into the event log, below.",log:[["created","operator","TASK-0001 — Add the export button"]]},
  {a:"orchestrator",st:1,g:"",say:"<strong>The orchestrator hands it on.</strong> Only the orchestrator talks to the roles. It moves the task into WORK for the worker, and the event log records the move.",log:[["state","orchestrator","TASK-0001 INTAKE → WORK"]]},
  {a:"worker",st:1,g:"",no:1,tag:"Guard: walls",say:"<strong>The worker tries to rewrite history.</strong> Its last report named the wrong file, so it opens the event log to fix that entry. The event log is never edited; a correction is a new entry. A wall keeps every role out of the file, the lane-guard hook refuses the edit, and the attempt is itself recorded.",log:[["wall_violation","worker","edit of the event log, refused",1]]},
- {a:"worker",st:1,g:"",no:1,tag:"Guard: secret check",say:"<strong>The worker leaks a key by accident.</strong> To ask for help, it pastes an error message to the reviewer, and the message includes the project's API key from a config file. Anything in the event log stays forever, so the secret check refuses the message. The entry names only the kind of key, never the key itself.",log:[["secret_rejected","worker","message held an API key, refused (value not kept)",1]]},
+ {a:"worker",st:1,g:"",no:1,tag:"Guard: secret check",say:"<strong>The worker leaks a key by accident.</strong> It asks the reviewer for help with an error, and the error message it pastes in includes the project's API key from a config file. The orchestrator goes to relay the message. Anything in the event log stays forever, so the secret check refuses the message. The entry names only the kind of key, never the key itself.",log:[["secret_rejected","worker","message held an API key, refused (value not kept)",1]]},
  {a:"worker",st:2,g:"open",say:"<strong>The work reaches a gate.</strong> The worker finishes and moves the task to REVIEW. That opens the REVIEW gate, and you are notified.",log:[["state","worker","TASK-0001 WORK → REVIEW"],["gate_opened","worker","REVIEW on TASK-0001"]]},
  {a:"reviewer",st:2,g:"open",say:"<strong>Nothing grades its own work.</strong> The reviewer, not the worker, checks the task and reports a finding.",log:[["finding","reviewer","TASK-0001: export ignores filters (medium)"]]},
  {a:"operator",st:1,g:"",say:"<strong>You rule: revise.</strong> The gate sends the task back to WORK. Until you answered, nothing moved past it.",log:[["gate_ruled","operator","REVIEW = revise"],["state","orchestrator","TASK-0001 REVIEW → WORK"]]},

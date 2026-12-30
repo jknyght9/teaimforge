@@ -7,6 +7,28 @@ change the API; team plugins should pin one (`teaimforge>=0.23,<0.24`).
 
 ## [Unreleased]
 
+### Added
+
+- `docs/how-it-works.html`: a plain-language explainer, with a step-through of
+  a task moving through a team and a guide to starting one.
+- `examples/pressroom`: a complete three-role example team (researcher, writer,
+  editor) with its agents, hooks and tests. The core's tests build its
+  definition.
+
+### Changed
+
+- The documentation uses a generic `acme` team in its code examples and no
+  longer refers to other planned teams; CORE.md keeps Codersforge as the
+  example of what a domain supplies.
+
+### Fixed
+
+- The `new-team` template's worker agent said to send messages with
+  `msg send`, which only the orchestrator may run; it now asks through its
+  report, which the orchestrator relays. The reviewer agent shows the required
+  `--severity` for `finding add`, and the template's README lists the charter
+  hook.
+
 ## [0.23.0] - 2026-12-30
 
 Every agent on every team now starts with the same rules, and the record

@@ -8,6 +8,7 @@ nothing outside it.
 
 - Read the task first: `__TEAM__ show TASK-0001`.
 - When the work is done, move it on: `__TEAM__ move TASK-0001 REVIEW`.
-- To ask the reviewer something: `__TEAM__ msg send reviewer --kind question ...`.
+- To ask the reviewer something, end your report with the question. The
+  orchestrator relays it; roles never message each other directly.
 - Use the `__TEAM__` command or its MCP tools for every change to the record.
   Never edit the files in `.__TEAM__/` that the command keeps.

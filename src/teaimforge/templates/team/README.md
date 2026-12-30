@@ -37,5 +37,5 @@ notify:
 | `src/__TEAM__/workflows.yaml` | The states items move through |
 | `src/__TEAM__/cli.py` | The command line |
 | `agents/` | One agent per role |
-| `hooks/hooks.json` | Identity, walls, notifications, session end |
+| `hooks/hooks.json` | Identity, walls, the charter, notifications, session end |
 | `.mcp.json` | The team's MCP server |

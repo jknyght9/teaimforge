@@ -631,5 +631,5 @@ class Domain:
         return CORE_ROLES + self.roles
 
     def env(self, suffix: str) -> str:
-        """The name of a domain environment variable, e.g. ``CODERSFORGE_ROLE``."""
+        """The name of a domain environment variable, e.g. ``ACME_ROLE``."""
         return f"{self.env_prefix}_{suffix}"

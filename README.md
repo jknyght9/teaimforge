@@ -17,8 +17,7 @@ foundation:
   age-encrypted backups with verified restores.
 
 A team plugin supplies everything specific to its field: item types, roles,
-workflows, gates, checks and walls. [Codersforge](https://github.com/jknyght9/codersforge),
-a software product team, is the first.
+workflows, gates, checks and walls.
 
 Status: pre-alpha. The API changes between minor versions until 1.0, so a team
 should pin a minor version (`teaimforge>=0.23,<0.24`).

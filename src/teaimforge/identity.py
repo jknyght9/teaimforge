@@ -90,7 +90,7 @@ def pin_role(domain: Domain, hook_input: Mapping[str, Any]) -> str | None:
 
     No ``agent_type`` means the main session: the orchestrator. A subagent is
     its role when its definition is named for one, bare (``developer``) or under
-    this plugin (``codersforge:developer``). Other agents (``Explore``, another
+    this plugin (``acme:developer``). Other agents (``Explore``, another
     plugin's) get no role, so they can read but not write. ``operator`` is never
     pinned from an agent definition.
     """

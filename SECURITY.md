@@ -35,9 +35,12 @@ Until version 1.0, only the latest release receives security fixes.
 
 ## Scope
 
-In scope: the `teaimforge` package (event log, configuration, command-line engine,
-identity and lane-guard hooks, walls, gates, archive, backup and restore) and
-its release artifacts.
+In scope: the `teaimforge` package (event log and its secret check,
+configuration, command-line engine, MCP server and signed identity, the
+identity, lane-guard, charter and notify hooks, walls, gates, autonomy and
+standing approvals, archive, backup and restore, and the team template that
+`new-team` writes) and its release artifacts. The example team in `examples/`
+is in scope where it shows how the core is meant to be used.
 
 Out of scope: a vulnerability in a team plugin built on teaimforge that is not
 in teaimforge itself (report it to that plugin's repository), and vulnerabilities

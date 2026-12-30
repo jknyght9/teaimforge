@@ -4,7 +4,8 @@
 |---|---|
 | Version | 0.23 (pre-alpha; the API may change between minor versions until 1.0) |
 | Maintainer | Jacob Stauffer |
-| First team | [Codersforge](https://github.com/jknyght9/codersforge), a software product team |
+| Example team | [Press Room](../examples/pressroom), a three-role writing team, in this repository |
+| Overview | [How teaimforge works](how-it-works.html), a plain-language explainer |
 
 teaimforge is the core for AI team plugins for Claude Code. A **team** does one
 kind of work with a set of roles. The core gives every team the same
@@ -15,8 +16,6 @@ decisions. A **domain** (one team plugin) supplies everything specific to its
 field: item types, roles, workflows, gates, checks and walls.
 
 The short version: **the core runs workflows; a domain defines them.**
-
-(The core was called Pluginforge before 0.17.)
 
 ---
 
@@ -41,9 +40,6 @@ What a domain does with this, for example Codersforge:
 | "Nothing grades its own work" | Tests written blind; the Verifier is independent of the Developer |
 | Gates | Spec approval, plan approval, final evaluation, risk acceptance, and others |
 | Checks | Tests, linters, type checks, scanners |
-
-Other teams (course development, cohort management, lab operations) use the
-same core with their own definitions.
 
 ---
 
@@ -80,10 +76,10 @@ definition fails the team's tests, not a user's session):
 
 ```python
 DOMAIN = Domain(
-    name="codersforge",  # command and package name
-    title="Codersforge",
-    state_dir=".codersforge",  # under the project root
-    env_prefix="CODERSFORGE",  # CODERSFORGE_ROLE, CODERSFORGE_SESSION, CODERSFORGE_DEBUG
+    name="acme",  # command and package name
+    title="Acme Works",
+    state_dir=".acme",  # under the project root
+    env_prefix="ACME",  # ACME_ROLE, ACME_SESSION, ACME_DEBUG
     roles=("developer", ...),  # team roles, beside the core roles
     item_types=(ItemType("feature", "FEAT", parent=Parent("epic", ("epic",))), ...),
     item_schema={...},  # front-matter fields beyond the core's
@@ -156,7 +152,7 @@ A domain adds its team roles. Identity is pinned, never claimed:
 
 | Source | Rule |
 |---|---|
-| Hook input `agent_type` | Absent → `orchestrator`. A team role, bare (`developer`) or under the plugin (`codersforge:developer`) → that role. Anything else (`Explore`, another plugin's agents) → no role: it may read, but not write. Never `operator` or `intake`. |
+| Hook input `agent_type` | Absent → `orchestrator`. A team role, bare (`developer`) or under the plugin (`acme:developer`) → that role. Anything else (`Explore`, another plugin's agents) → no role: it may read, but not write. Never `operator` or `intake`. |
 | `<PREFIX>_ROLE` | The only identity the command line reads. Commands that write refuse without it (exit 2, `missing_identity`). |
 | `<PREFIX>_SESSION` | The session ID; `console` when a role is set by hand in a terminal. |
 
@@ -591,7 +587,7 @@ Core event types: `created`, `renamed`, `state`, `assigned`, `gate_opened`,
 `check_run`, `sync`, `budget`, `wall_violation`, `agent_start`, `agent_stop`,
 `tool_use`, `migrated`, `backed_up`, `restored`, `run`, `autonomy`, `go`,
 `escalation`, `approval`, `signal`, `identity_rejected`, `notified`,
-`secret_rejected`. A domain adds its own (Codersforge adds `commit` and `pr`).
+`secret_rejected`. A domain adds its own (a software team might add `commit` and `pr`).
 
 **No secrets.** The log keeps everything forever, so every event is checked
 before it is written. One that holds something shaped like a credential (a
@@ -702,7 +698,7 @@ from its `Domain` and exposes `App.main` as its entry point:
 APP = App(
     DOMAIN,
     version=__version__,
-    description="Codersforge: a gated, multi-agent product team for Claude Code.",
+    description="Acme Works: a gated, multi-agent team for Claude Code.",
     new_options=_new_options,  # extra options on `new`
     new_fields=_new_fields,  # turn them into the new item's front-matter, or refuse
     list_filters=("epic",),  # `list --epic ID`
@@ -766,7 +762,7 @@ teaimforge is published on PyPI. A team depends on it like any other package
 and pins a minor version until 1.0, when the API settles:
 
 ```toml
-dependencies = ["teaimforge[mcp]>=0.22,<0.23"]
+dependencies = ["teaimforge[mcp]>=0.23,<0.24"]
 ```
 
 - The team imports from `teaimforge` and supplies a `Domain`; it never copies
@@ -787,8 +783,12 @@ SessionEnd), `.mcp.json`, CI and publishing
 workflows, and tests that pass as generated. The plugin's hooks and server run
 the team's command, so the package is installed first (`pipx install NAME`).
 
-Before 0.19, a team carried a vendored copy of the core as `<package>._core`;
-Codersforge 0.1.0 and earlier were built that way.
+`examples/pressroom` is a complete team built this way: a researcher, a writer
+and an editor, with walls between their work, message rules, a desk-only
+publish gate and a team rule, each checked by its own tests. The core's tests
+build its definition, so it stays valid as the core changes.
+
+Before 0.19, a team carried a vendored copy of the core as `<package>._core`.
 
 ---
 
