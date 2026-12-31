@@ -7,8 +7,17 @@ change the API; team plugins should pin one (`teaimforge>=0.23,<0.24`).
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-31
+
+Documentation, an example team, and template fixes. No API change and no
+migration.
+
 ### Added
 
+- Models are set where Claude Code reads them: `new-team` writes
+  `model: inherit` into every agent file, and the generated tests check that
+  each agent names one valid model. CORE.md (§ Models) and the generated
+  README say how per-role and global models are chosen.
 - `docs/how-it-works.html`: a plain-language explainer, with a step-through of
   a task moving through a team and a guide to starting one.
 - `examples/pressroom`: a complete three-role example team (researcher, writer,

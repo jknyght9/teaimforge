@@ -138,6 +138,19 @@ check one it does, and the rule names the check: walls for 1 and 2, pinned
 identity and the relay for 3, the secret check for 4, desk-only gates and
 autonomy for 7.
 
+### Models
+
+The core does not choose models; Claude Code does, and a team says which in
+its agent files. Each role's agent, `agents/<role>.md`, sets `model:` in its
+front matter: `inherit` (the main session's model), an alias (`sonnet`,
+`opus`, `haiku`) or a full model ID. The main session, the orchestrator,
+runs on the model chosen in Claude Code (`/model`, `--model`, `model` in
+`settings.json`). When the orchestrator starts a role it may pass a model of
+its own, which takes precedence; `CLAUDE_CODE_SUBAGENT_MODEL` applies only to
+agents that set none. `new-team` writes `model: inherit` for every role, and
+its tests check that each agent names one valid model. A per-project setting
+in `config.yaml` cannot change a plugin's agent files, so there is none.
+
 ### Roles and identity
 
 The core has three roles of its own:

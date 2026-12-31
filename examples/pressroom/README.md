@@ -29,6 +29,14 @@ What keeps the roles honest:
 
 `tests/test_team.py` checks each of these.
 
+## Models
+
+Each role's model is set in its agent file, `agents/<role>.md`, with
+`model:` (`inherit`, `sonnet`, `opus`, `haiku`, or a full model ID).
+`inherit` runs the role on the main session's model, which you choose in
+Claude Code (`/model`, `--model`, or `model` in `settings.json`). The
+orchestrator may still pass a model when it starts a role, and that wins.
+
 ## Try it
 
 ```sh

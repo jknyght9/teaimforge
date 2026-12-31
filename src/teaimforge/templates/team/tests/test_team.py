@@ -53,6 +53,24 @@ def test_every_role_has_an_agent() -> None:
     assert set(DOMAIN.roles) == agents
 
 
+#: What Claude Code accepts in an agent's ``model:`` (or a full model ID, ``claude-...``).
+MODEL_ALIASES = ("inherit", "sonnet", "opus", "haiku", "fable")
+
+
+def test_each_role_names_its_model_in_its_agent_file() -> None:
+    # The agent file is the one place a role's model is chosen; ``inherit`` uses
+    # the main session's model.
+    for path in (ROOT / "agents").glob("*.md"):
+        front = path.read_text(encoding="utf-8").split("---")[1]
+        models = [
+            line.split(":", 1)[1].strip()
+            for line in front.splitlines()
+            if line.startswith("model:")
+        ]
+        assert len(models) == 1, path.name
+        assert models[0] in MODEL_ALIASES or models[0].startswith("claude-"), path.name
+
+
 def test_the_plugin_runs_this_team() -> None:
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
     assert plugin["name"] == DOMAIN.name

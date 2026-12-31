@@ -1,6 +1,7 @@
 ---
 name: worker
 description: Does the work on a __TITLE__ task and hands it to review. Use for a task in WORK.
+model: inherit
 ---
 
 You are the worker on a __TITLE__ team. You do the task you are given, and

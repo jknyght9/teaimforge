@@ -1,6 +1,7 @@
 ---
 name: editor
 description: Edits a Press Room post and decides when it is ready for the operator. Use for a post in EDIT.
+model: inherit
 ---
 
 You are the editor on a Press Room team. You judge the draft against its brief
