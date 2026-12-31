@@ -7,6 +7,10 @@ change the API; team plugins should pin one (`teaimforge>=0.23,<0.24`).
 
 ## [Unreleased]
 
+### Changed
+
+- `docs/how-it-works.html` says where each role's model is chosen.
+
 ## [0.23.1] - 2026-12-31
 
 Documentation, an example team, and template fixes. No API change and no

@@ -174,7 +174,7 @@ footer{font-size:14px;color:var(--soft)}
    <div class="col">
     <h3>Your team plugin (what makes it yours)</h3>
     <ul>
-     <li>The roles, with one Claude Code agent for each</li>
+     <li>The roles, with one Claude Code agent for each, and the model each one runs on</li>
      <li>Item types and their fields (a task, a feature, a lesson, an incident)</li>
      <li>Workflows: the states an item moves through, and what each move needs</li>
      <li>Gates and their rulings; which ones are desk-only</li>
@@ -214,7 +214,7 @@ pytest</pre><button type="button" class="copy">Copy</button></div>
     <div class="files">
      <code>src/acme/domain.py</code><span>Roles, item types, gates, walls, limits and the team's rules</span>
      <code>src/acme/workflows.yaml</code><span>The states items move through, and what each move requires</span>
-     <code>agents/</code><span>One instruction file per role</span>
+     <code>agents/</code><span>One instruction file per role. Its <code>model:</code> line picks the role's model: <code>inherit</code> (your session's model), <code>sonnet</code>, <code>opus</code> or <code>haiku</code></span>
      <code>hooks/hooks.json</code><span>Identity, walls, the charter, notifications (generated; keep it)</span>
     </div>
     <p style="margin-top:10px">Run <code>pytest</code> after each change. A definition that breaks a core rule fails the tests, not your session.</p>
@@ -251,7 +251,7 @@ acme notify test     # after naming a webhook in notify.slack in .acme/config.ya
 <section class="band" id="example">
  <div class="wrap">
   <h2>An example team: Press Room</h2>
-  <p class="muted">A three-person writing team for articles and blog posts. Its work item is a <code>post</code>: researched, written, edited, and then published only once you approve it. The definition below is real; it builds and validates on teaimforge 0.23.</p>
+  <p class="muted">A three-person writing team for articles and blog posts. Its work item is a <code>post</code>: researched, written, edited, and then published only once you approve it. The definition below is real; it builds and validates on teaimforge 0.23.1.</p>
 
   <div class="roles">
    <div class="role"><h3>Researcher</h3><p>Gathers sources and writes notes in <code>research/</code>. Answers the writer's questions.</p><p class="cant">Can't touch the post.</p></div>
